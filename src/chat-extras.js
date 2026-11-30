@@ -537,6 +537,7 @@
       chip.dataset.state = waiting ? 'waiting' : working ? 'working' : 'idle';
       setHtml(chip, AGENT_ICON + '<i></i><span>' + plural(working, 'agent') + '</span>');
       chip.disabled = !working;
+      chip.hidden = !working; // only while agents run: an idle "0 agents" chip is noise
       chip.title = working ? plural(working, 'agent') + ' running. Click for details' : 'No agents running';
     }
 
@@ -559,6 +560,7 @@
         badge.dataset.state = waiting ? 'waiting' : working || jobsRunning ? 'working' : 'idle';
         setHtml(badge, AGENT_ICON + '<span>' + bits.join(' · ') + '</span>');
         badge.disabled = !(working || jobsRunning);
+        badge.hidden = badge.disabled;
         badge.title = badge.disabled ? 'Nothing running' : 'Agents and jobs. Click for details';
       }
     }
@@ -607,7 +609,7 @@
       const pct = Math.round((done / d.todos.length) * 100);
       h += '<div class="mkProgress"><span>' + done + ' of ' + plural(d.todos.length, 'task') + ' done</span><em>' + pct + '%</em></div><div class="mkBar"><i style="width:' + pct + '%"></i></div>';
     }
-    h += '</header>';
+    h += '</header><div class="mkPBody">';
     if (d.todos.length) {
       h += '<section><h4>Tasks</h4><ul class="mkTasksList">';
       d.todos.forEach((t) => {
@@ -632,6 +634,7 @@
       h += '</ul></section>';
     }
     if (!d.todos.length && !agents.length && !d.jobs.length) h += '<p class="mkEmpty">Nothing running in this chat. Tasks and agents show up here while Claude works.</p>';
+    h += '</div>';
     if (q('[class*="agentsPill_"]')) h += '<footer><button type="button" class="mkOpenAgents">Open agent view</button></footer>';
     panel.innerHTML = h;
     const open = q('.mkOpenAgents', panel);
@@ -644,8 +647,9 @@
     const w = Math.min(340, window.innerWidth - 24);
     panel.style.width = w + 'px';
     panel.style.left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12)) + 'px';
-    if (r.top > window.innerHeight / 2) { panel.style.top = ''; panel.style.bottom = (window.innerHeight - r.top + 8) + 'px'; }
-    else { panel.style.bottom = ''; panel.style.top = (r.bottom + 8) + 'px'; }
+    // cap to the room on that side, so the header and the Open agent view footer stay on screen; the list scrolls
+    if (r.top > window.innerHeight / 2) { panel.style.top = ''; panel.style.bottom = (window.innerHeight - r.top + 8) + 'px'; panel.style.maxHeight = Math.max(160, r.top - 20) + 'px'; }
+    else { panel.style.bottom = ''; panel.style.top = (r.bottom + 8) + 'px'; panel.style.maxHeight = Math.max(160, window.innerHeight - r.bottom - 20) + 'px'; }
   }
 
   // 7. Image previews: when Claude reads an image (png, jpg, gif, webp, svg), show a small thumbnail under the
@@ -800,7 +804,7 @@
       el.className = 'mkTokens';
       el.innerHTML = COIN_ICON + '<b></b>';
     }
-    const ref = q(':scope > .mkSpace', header) || q(':scope > button[aria-label="Bookmarks"]', header) || q(':scope > .mkMapToggle', header);
+    const ref = q(':scope > .mkSkBtn', header) || q(':scope > .mkNotesBtn', header) || q(':scope > .mkSpace', header) || q(':scope > button[aria-label="Bookmarks"]', header) || q(':scope > .mkMapToggle', header);
     if (ref ? el.nextElementSibling !== ref : el.parentElement !== header) header.insertBefore(el, ref || null);
     const key = usageVer + ':' + sidOf(s) + ':' + partial.has(s);
     if (key === tokensDrawn && el.isConnected) return;
@@ -828,6 +832,8 @@
     const header = usage && usage.parentElement;
     if (!header) return;
     let b = q(':scope > .mkSpace', header);
+    // hx-flow comments replace the Space button in this slot (2026-11-27). The Space config stays for a later switch back.
+    if (NOTES_IN_SPACE) { if (b) b.remove(); syncNotesBtn(header); return; }
     if (!cfg || !cfg.url) { if (b) b.remove(); return; }
     if (!b) {
       b = document.createElement('button');
@@ -846,6 +852,179 @@
     if (b.title !== cfg.label) { b.title = cfg.label; b.setAttribute('aria-label', cfg.label); }
     const ref = q(':scope > button[aria-label="Bookmarks"]', header) || q(':scope > .mkMapToggle', header);
     if (ref ? b.nextElementSibling !== ref : b.parentElement !== header) header.insertBefore(b, ref || null);
+  }
+  // hx-flow comments (2026-11-27): a speech-bubble button in the Space slot with the open count. Click opens a popup
+  // of active comments (open + done-waiting-for-you) from every localhost prototype, grouped by project. Tick the
+  // open ones to run and press Run: it writes one prompt into the message box and sends it.
+  // Data: the hx-flow Notes extension writes resources/mk-notes.css (.mkNotesData{--mk-notes:"<base64 JSON>"}) in
+  // the Claude Code extension folder, same CSP-safe route as mk-usage.css. Re-read every 5 s.
+  const NOTES_IN_SPACE = false;
+  const NOTES_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H9l-5 4z"/><path d="M8 8.5h8M8 12h5"/></svg>';
+  let notesData = null, notesAt = 0, notesLoading = false, notesPop = null, notesPick = new Set(), notesSig = '';
+  // Running: notes sent with Run that are still open. Kept per webview in localStorage ({ key: sentAt }), dropped
+  // once the note leaves "open" or after 6 h. Running notes are locked: no checkbox, skipped by Select all and Run.
+  const NOTES_RUN_KEY = 'mkNotesRunning', NOTES_RUN_TTL = 6 * 3600e3;
+  let notesRunning = {};
+  try { notesRunning = JSON.parse(localStorage.getItem(NOTES_RUN_KEY) || '{}') || {}; } catch (e) {}
+  const saveRunning = () => { try { localStorage.setItem(NOTES_RUN_KEY, JSON.stringify(notesRunning)); } catch (e) {} };
+  function pruneRunning() {
+    if (!notesData || !notesData.projects) return;
+    const open = new Set();
+    notesData.projects.forEach((p) => p.notes.forEach((n) => { if (n.status === 'open') open.add(p.root + '|' + n.id); }));
+    let changed = false;
+    Object.keys(notesRunning).forEach((k) => { if (!open.has(k) || Date.now() - notesRunning[k] > NOTES_RUN_TTL) { delete notesRunning[k]; changed = true; } });
+    if (changed) saveRunning();
+  }
+  function loadNotes() {
+    if (notesLoading) return;
+    const ref = qa('link[rel="stylesheet"]').find((l) => /\/webview\/index\.css/.test(l.href));
+    if (!ref) return;
+    notesLoading = true;
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.className = 'mkNotesLink';
+    link.href = ref.href.replace(/\/webview\/index\.css.*/, '/resources/mk-notes.css') + '?v=' + Date.now();
+    const finish = (ok) => {
+      if (ok) {
+        try {
+          const probe = document.createElement('i');
+          probe.className = 'mkNotesData';
+          probe.hidden = true;
+          document.body.appendChild(probe);
+          let raw = getComputedStyle(probe).getPropertyValue('--mk-notes').trim();
+          probe.remove();
+          if (raw.charAt(0) === '"' || raw.charAt(0) === "'") raw = raw.slice(1, -1);
+          const bin = atob(raw);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          notesData = JSON.parse(new TextDecoder().decode(bytes));
+        } catch (e) {}
+      }
+      qa('link.mkNotesLink').forEach((l) => { if (l !== link) l.remove(); });
+      link.remove();
+      notesLoading = false;
+      notesAt = Date.now();
+      paintNotes();
+    };
+    link.onload = () => finish(true);
+    link.onerror = () => finish(false);
+    document.head.appendChild(link);
+  }
+  const notesOpen = () => (notesData && notesData.projects ? notesData.projects : []).reduce((a, p) => a + p.notes.filter((n) => n.status === 'open').length, 0);
+  const notesPickable = () => (notesData && notesData.projects ? notesData.projects : []).reduce((a, p) => a + p.notes.filter((n) => n.status === 'open' && !notesRunning[p.root + '|' + n.id]).length, 0);
+  function syncNotesBtn(header) {
+    if (Date.now() - notesAt > 5000) loadNotes();
+    let b = q(':scope > .mkNotesBtn', header);
+    if (!b) {
+      b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mkNotesBtn';
+      b.innerHTML = NOTES_ICON + '<b></b>';
+      b.addEventListener('click', (e) => { e.stopPropagation(); if (notesPop) closeNotes(); else openNotes(b); });
+    }
+    const open = notesOpen();
+    const num = q('b', b);
+    const txt = open ? String(open) : '';
+    if (num.textContent !== txt) num.textContent = txt;
+    b.toggleAttribute('data-has', !!open);
+    const label = open ? open + ' open hx-flow comments' : 'hx-flow comments';
+    if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label); }
+    const ref = q(':scope > button[aria-label="Bookmarks"]', header) || q(':scope > .mkMapToggle', header);
+    if (ref ? b.nextElementSibling !== ref : b.parentElement !== header) header.insertBefore(b, ref || null);
+  }
+  function openNotes(btn) {
+    notesPop = document.createElement('div');
+    notesPop.className = 'mkNotesPop';
+    notesPop.setAttribute('role', 'dialog');
+    notesPop.setAttribute('aria-label', 'hx-flow comments');
+    const r = btn.getBoundingClientRect();
+    notesPop.style.top = (r.bottom + 6) + 'px';
+    notesPop.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+    document.body.appendChild(notesPop);
+    notesPick = new Set();
+    pruneRunning();
+    (notesData && notesData.projects ? notesData.projects : []).forEach((p) => p.notes.forEach((n) => { const k = p.root + '|' + n.id; if (n.status === 'open' && !notesRunning[k]) notesPick.add(k); }));
+    notesSig = '';
+    paintNotes();
+    loadNotes();
+    setTimeout(() => { document.addEventListener('mousedown', notesOutside, true); document.addEventListener('keydown', notesKey, true); }, 0);
+  }
+  function closeNotes() {
+    if (notesPop) notesPop.remove();
+    notesPop = null;
+    document.removeEventListener('mousedown', notesOutside, true);
+    document.removeEventListener('keydown', notesKey, true);
+  }
+  function notesOutside(e) { if (notesPop && !notesPop.contains(e.target) && !e.target.closest('.mkNotesBtn')) closeNotes(); }
+  function notesKey(e) { if (e.key === 'Escape') { e.stopPropagation(); closeNotes(); } }
+  function paintNotes() {
+    if (!notesPop) return;
+    pruneRunning();
+    const projects = (notesData && notesData.projects ? notesData.projects : []).filter((p) => p.notes.length);
+    const sig = JSON.stringify(projects.map((p) => [p.root, p.notes.map((n) => [n.id, n.status, n.text])])) + '|' + Array.from(notesPick).join(',') + '|' + Object.keys(notesRunning).join(',');
+    if (sig === notesSig) return;
+    notesSig = sig;
+    const scroll = q('.mkNotesList', notesPop);
+    const top = scroll ? scroll.scrollTop : 0;
+    let h = '<div class="mkNotesHead"><b>Comments</b><span>' + notesOpen() + ' open</span></div><div class="mkNotesList">';
+    if (!projects.length) h += '<p class="mkNotesEmpty">No active comments. Open a prototype and press C to leave one.</p>';
+    projects.forEach((p) => {
+      h += '<div class="mkNotesProj"><span>' + escH(p.name) + '</span>' + (p.host ? '<code>' + escH(p.host) + '</code>' : '') + '</div>';
+      p.notes.forEach((n) => {
+        const key = p.root + '|' + n.id;
+        const isOpen = n.status === 'open';
+        const on = notesPick.has(key);
+        const running = isOpen && !!notesRunning[key];
+        h += '<label class="mkNotesRow" data-status="' + escH(n.status) + '"' + (isOpen ? '' : ' data-off' + (n.url ? ' data-url="' + escH(n.url) + '" title="Approve on ' + escH(p.host || 'localhost') + '"' : '')) + (running ? ' data-running' : '') + '>' +
+          (isOpen ? '<input type="checkbox" data-key="' + escH(key) + '"' + (running ? ' disabled' : on ? ' checked' : '') + '>' : '<i class="mkNotesTick" aria-hidden="true"></i>') +
+          '<span class="mkNotesTxt"' + (n.url ? ' data-url="' + escH(n.url) + '" title="Open on ' + escH(p.host || 'localhost') + '"' : '') + '><span class="mkNotesMeta"><code>' + escH(n.id) + '</code><span>' + escH(n.screen || '') + '</span>' + (isOpen ? (running ? '<em class="mkNotesBusy" title="Sent ' + escH(new Date(notesRunning[key]).toTimeString().slice(0, 5)) + '. Locked until Claude marks it done">running</em>' : '') : '<em>approve in browser</em>') + '</span>' +
+          '<span class="mkNotesBody">' + escH(n.text || '(drawing)') + '</span>' +
+          (!isOpen && n.reply ? '<span class="mkNotesReply">' + escH(n.reply) + '</span>' : '') + '</span></label>';
+      });
+    });
+    const count = notesPick.size;
+    h += '</div><div class="mkNotesFoot"><button type="button" class="mkNotesAll">' + (count === notesPickable() && count ? 'Clear' : 'Select all') + '</button><span></span>' +
+      '<button type="button" class="mkNotesRun"' + (count ? '' : ' disabled') + '>' + (count ? 'Run ' + count : 'Pick comments') + '</button></div>';
+    notesPop.innerHTML = h;
+    const list = q('.mkNotesList', notesPop);
+    if (list) list.scrollTop = top;
+    // Clicking the text opens the prototype with that note's thread open and its element flashed (?hx-note=).
+    // To-check rows have no checkbox: they are approved in the browser, so the whole row is the link.
+    qa('.mkNotesTxt[data-url], .mkNotesRow[data-off][data-url]', notesPop).forEach((t) => t.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const url = t.getAttribute('data-url');
+      const conn = window.__ccConn;
+      if (conn && conn.sendRequest) conn.sendRequest({ type: 'open_url', url }).catch(() => { window.open(url, '_blank'); });
+      else window.open(url, '_blank');
+    }));
+    qa('input[data-key]', notesPop).forEach((c) => c.addEventListener('change', () => { if (c.checked) notesPick.add(c.getAttribute('data-key')); else notesPick.delete(c.getAttribute('data-key')); paintNotes(); }));
+    q('.mkNotesAll', notesPop).addEventListener('click', () => {
+      if (notesPick.size === notesPickable() && notesPick.size) notesPick.clear();
+      else projects.forEach((p) => p.notes.forEach((n) => { const k = p.root + '|' + n.id; if (n.status === 'open' && !notesRunning[k]) notesPick.add(k); }));
+      paintNotes();
+    });
+    q('.mkNotesRun', notesPop).addEventListener('click', runNotes);
+  }
+  async function runNotes() {
+    const projects = (notesData && notesData.projects ? notesData.projects : []);
+    const parts = [];
+    projects.forEach((p) => {
+      const ids = p.notes.filter((n) => { const k = p.root + '|' + n.id; return n.status === 'open' && notesPick.has(k) && !notesRunning[k]; }).map((n) => n.id);
+      if (ids.length) parts.push(p.name + ' ' + ids.join(', ') + ' (in ' + p.root + ')');
+      ids.forEach((id) => { notesRunning[p.root + '|' + id] = Date.now(); });
+    });
+    if (!parts.length) return;
+    saveRunning();
+    const text = 'Fix my hx-flow notes, only these: ' + parts.join('; ') + '.';
+    closeNotes();
+    const box = composerInput();
+    if (!box) return;
+    const cur = box.innerText.trim();
+    if (cur) { setInput(box, cur + ' ' + text); box.focus(); return; } // keep your draft: add to it, you send it
+    setInput(box, text);
+    await frame(); await frame();
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
   }
   // Usage dashboard button: in the "Account & usage" section header, between the collapse toggle and Claude's
   // "View details" link. The section's own account and usage rows stay as they are.
@@ -1169,6 +1348,7 @@
     writing: 'M6.93912 14.0328C6.7072 14.6563 6.51032 15.2331 6.33421 15.8155C7.29345 15.1189 8.43544 14.6767 9.75193 14.5121C12.2652 14.198 14.4976 12.5385 15.6279 10.4537L14.1721 8.99888L15.5848 7.58417C15.9185 7.25004 16.2521 6.91614 16.5858 6.58248C17.0151 6.15312 17.5 5.35849 18.0129 4.2149C12.4197 5.08182 8.99484 8.50647 6.93912 14.0328ZM17 8.99739L18 9.99669C17 12.9967 14 15.9967 10 16.4967C7.33146 16.8303 5.66421 18.6636 4.99824 21.9967H3C4 15.9967 6 1.99669 21 1.99669C20.0009 4.99402 19.0018 6.99313 18.0027 7.99402C17.6662 8.33049 17.3331 8.66382 17 8.99739Z',
     chat: 'M7.29117 20.8242L2 22L3.17581 16.7088C2.42544 15.3056 2 13.7025 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22C10.2975 22 8.6944 21.5746 7.29117 20.8242ZM7.58075 18.711L8.23428 19.0605C9.38248 19.6745 10.6655 20 12 20C16.4183 20 20 16.4183 20 12C20 7.58172 16.4183 4 12 4C7.58172 4 4 7.58172 4 12C4 13.3345 4.32549 14.6175 4.93949 15.7657L5.28896 16.4192L4.63416 19.3658L7.58075 18.711Z',
   };
+  UI.opt = 'M10 3L11.9 8.1L17 10L11.9 11.9L10 17L8.1 11.9L3 10L8.1 8.1L10 3ZM18 14L18.95 16.05L21 17L18.95 17.95L18 20L17.05 17.95L15 17L17.05 16.05L18 14Z';
   const TYPE_LABEL = { build: 'Build', design: 'Design', fix: 'Fix and debug', research: 'Research', setup: 'Setup', writing: 'Writing', chat: 'Questions' };
   const RANGES = [[7, '7d', 'last 7 days'], [30, '30d', 'last 30 days'], [60, '60d', 'last 60 days'], [90, '90d', 'last 90 days'], [0, 'All', 'all time']];
   const escH = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1181,7 +1361,7 @@
   const fmtDay = (ts, long) => new Date(ts * 1000).toLocaleDateString('en-GB', long ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short' });
   const sinceTxt = (ts) => { const m = Math.max(0, Math.round((Date.now() / 1000 - ts) / 60)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
 
-  let usageData = null, usageState = 'idle', usageDays = 7, dash = null, dashAnchor = null, dashSig = '', usagePage = false;
+  let usageData = null, usageState = 'idle', usageDays = 7, dash = null, dashAnchor = null, dashSig = '', usagePage = false, usageView = 'stats', usagePos = null;
   function loadUsage(done) {
     const ref = qa('link[rel="stylesheet"]').find((l) => /\/webview\/index\.css/.test(l.href));
     if (!ref) { usageState = 'missing'; done(); return; }
@@ -1227,6 +1407,7 @@
       if (t[11]) o.sub += tok;
     };
     const cur = blank(), prev = blank(), areas = {}, types = {}, days_ = new Map(), sessions = [], files = {};
+    const skills = {}, toolErr = {}, mcp = {}, hours = new Array(24).fill(0);
     let first = Infinity, friction = { int: 0, api: 0, cmp: 0 };
     d.sessions.forEach((s) => {
       let st = null;
@@ -1235,6 +1416,7 @@
         if (t[0] < from) { if (t[0] >= before) add(prev, t, tok); return; }
         if (t[0] < first) first = t[0];
         add(cur, t, tok);
+        hours[new Date(t[0] * 1000).getHours()] += tok;
         const a = d.areas[t[1]] || 'General', ty = d.types[t[2]] || 'chat';
         add(areas[a] || (areas[a] = blank()), t, tok);
         add(types[ty] || (types[ty] = blank()), t, tok);
@@ -1251,9 +1433,11 @@
       sessions.push(st);
       friction.int += s.int || 0; friction.api += s.api || 0; friction.cmp += s.cmp || 0;
       (s.hot || []).forEach(([fp, n]) => { const f = files[fp] || (files[fp] = { n: 0, chats: 0 }); f.n += n; f.chats++; });
+      const tally = (o, list) => (list || []).forEach(([k, n]) => { const e = o[k] || (o[k] = { n: 0, chats: 0, last: 0 }); e.n += n; e.chats++; e.last = Math.max(e.last, s.end || s.start); });
+      tally(skills, s.sk); tally(toolErr, s.te); tally(mcp, s.mcp);
     });
     sessions.forEach((x) => { x.area = Object.entries(x.areas).sort((a, b) => b[1] - a[1])[0][0]; });
-    return { cur, prev, areas, types, days: days_, sessions, files, friction, first: first === Infinity ? 0 : first, from, now };
+    return { cur, prev, areas, types, days: days_, sessions, files, friction, skills, toolErr, mcp, hours, first: first === Infinity ? 0 : first, from, now };
   }
 
   // daily bars (weekly for long "All time" spans): first try in blue, rework (fixes + revisions) in amber on top
@@ -1310,6 +1494,123 @@
     return out.slice(0, 4);
   }
 
+  // Optimize: checks across skills, files, token spend and habits. Each finding says what was seen and, when there is
+  // something to do, carries a prompt that "Fix with Claude" puts in the message box (never sends it).
+  // [level warn|tip|info, group, title html, detail html, fix prompt or '']
+  const strip = (h) => String(h).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+  const optSkKey = (n) => String(n).toLowerCase().replace(/^\//, '').split(':').pop();
+  const toolLabel = (k) => (k.indexOf('mcp:') === 0 ? mcpLabel(k.slice(4)) : k);
+  function optChecks(r, d, when) {
+    const out = [], c = r.cur;
+    // skills: installed but never called in the range; each one's description loads into every chat
+    const inst = d.inst || [];
+    if (inst.length) {
+      const used = new Set(Object.keys(r.skills).map(optSkKey));
+      const idle = inst.filter((x) => !used.has(x[0]));
+      if (idle.length) {
+        const tok = Math.round(idle.reduce((a, x) => a + x[1] + x[0].length + 6, 0) / 3.8);
+        const names = idle.map((x) => x[0]);
+        out.push(['warn', 'Skills', '<b>' + idle.length + ' of ' + inst.length + '</b> installed skills were not used in the ' + when + '.',
+          'Their descriptions load into every new chat, about ' + fmtTok(tok) + ' tokens. ' + escH(names.slice(0, 12).join(', ')) + (names.length > 12 ? ' +' + (names.length - 12) + ' more' : '') + '.',
+          'These installed skills were not used in the ' + when + ': ' + names.join(', ') + '. Check which ones I still need. Move the rest to an archive folder (never delete) so they stop loading into every chat, then rerun link-accounts.sh.']);
+      } else out.push(['info', 'Skills', 'Every installed skill was used in the ' + when + '.', '', '']);
+    }
+    // tool calls that fail: each failure is a round trip paid again
+    const te = Object.entries(r.toolErr).sort((a, b) => b[1].n - a[1].n);
+    const errTotal = te.reduce((a, e) => a + e[1].n, 0);
+    if (errTotal >= 20) {
+      const [k, v] = te[0];
+      out.push(['warn', 'Tools', '<b>' + escH(toolLabel(k)) + '</b> failed ' + v.n + ' times in ' + plural(v.chats, 'chat') + ' (' + fmtPct(pct(v.n, errTotal)) + ' of all tool errors).',
+        te.slice(1, 4).map(([k2, v2]) => escH(toolLabel(k2)) + ' ' + v2.n).join(' · '),
+        'In the ' + when + ', ' + toolLabel(k) + ' tool calls failed ' + v.n + ' times across ' + v.chats + ' chats. Search my recent transcripts for those failed calls, group them by cause (denied by a hook or permission, wrong path, timeouts, bad input), and fix the top cause in my setup.']);
+    }
+    // files edited again and again across chats
+    Object.entries(r.files).filter((e) => e[1].chats >= 3 && e[1].n >= 8).sort((a, b) => b[1].n - a[1].n).slice(0, 2).forEach(([fp, f]) => {
+      const name = fp.split('/').pop();
+      out.push(['warn', 'Files', '<b>' + escH(name) + '</b> was edited ' + f.n + ' times across ' + plural(f.chats, 'chat') + '.', escH(fp),
+        'The file ' + fp + ' keeps getting re-edited (' + f.n + ' edits in ' + f.chats + ' chats in the ' + when + '). Read it and tell me why it churns, then suggest one change that stops it: split it, add a rule or spec, or fix the root cause.']);
+    });
+    // a project where first tries keep missing
+    const rw = Object.entries(r.areas).filter(([, v]) => v.tok > c.tok * 0.03 && pct(v.rework, v.tok) >= 12).sort((a, b) => pct(b[1].rework, b[1].tok) - pct(a[1].rework, a[1].tok))[0];
+    if (rw) out.push(['warn', 'Rework', '<b>' + escH(rw[0]) + '</b>: ' + fmtPct(pct(rw[1].rework, rw[1].tok)) + ' of its tokens went to fixes and revisions.', nFix(rw[1].fixes) + ' · ' + plural(rw[1].revs, 'revision') + ' · ' + fmtUsd(rw[1].cost),
+      'In ' + rw[0] + ', ' + fmtPct(pct(rw[1].rework, rw[1].tok)) + ' of tokens in the ' + when + ' went to fixes and revisions. Look at the recent chats for it, tell me the most common reason the first try missed, and propose one rule or memory to add so it lands first time.']);
+    // cache
+    const hit = pct(c.cr, c.inp + c.cw + c.cr);
+    if (hit < 80) out.push(['warn', 'Tokens', 'Only ' + fmtPct(hit) + ' of input came from cache.', 'Long pauses mid-chat let the cache expire, so the whole chat is read again at full price.', '']);
+    // long chats
+    const long = r.sessions.filter((x) => x.prompts >= 25), short = r.sessions.filter((x) => x.prompts > 0 && x.prompts < 10);
+    const per = (list) => list.reduce((a, x) => a + x.tok, 0) / Math.max(1, list.reduce((a, x) => a + x.prompts, 0));
+    if (long.length >= 2 && short.length >= 2 && per(long) > per(short) * 1.5) out.push(['tip', 'Tokens', 'A prompt in a long chat costs <b>' + (per(long) / per(short)).toFixed(1) + 'x</b> one in a short chat.', plural(long.length, 'chat') + ' ran 25+ prompts. When the task changes, say "handoff" and continue in a fresh chat.', '']);
+    if (r.friction.cmp >= 5) out.push(['tip', 'Tokens', plural(r.friction.cmp, 'chat compaction') + ' in the ' + when + '.', 'Each compaction summarises the chat and loses detail. A handoff note keeps the facts you choose.', '']);
+    // subagents and expensive kinds of work
+    if (pct(c.sub, c.tok) >= 30) out.push(['tip', 'Tokens', 'Subagents used <b>' + fmtPct(pct(c.sub, c.tok)) + '</b> of tokens.', 'Send bulk search and summaries to Haiku or the local model instead of the main model.', '']);
+    const avg = c.tok / Math.max(1, c.prompts);
+    const ty = Object.entries(r.types).filter(([, v]) => v.prompts >= 3).map(([k, v]) => [k, v.tok / v.prompts, v]).sort((a, b) => b[1] - a[1])[0];
+    if (ty && ty[1] > avg * 1.4) out.push(['info', 'Patterns', '<b>' + escH(TYPE_LABEL[ty[0]] || ty[0]) + '</b> prompts cost ' + (ty[1] / avg).toFixed(1) + 'x the average prompt.', fmtTok(ty[1]) + ' vs ' + fmtTok(avg) + ' per prompt, ' + fmtUsd(ty[2].cost) + ' in total.', '']);
+    if (r.friction.int >= 15) out.push(['info', 'Patterns', 'You stopped Claude ' + r.friction.int + ' times.', 'Frequent stops usually mean the approach went the wrong way. On bigger tasks, ask for a short plan first.', '']);
+    // when the work happens
+    const hTot = r.hours.reduce((a, v) => a + v, 0);
+    if (hTot) {
+      const peak = r.hours.indexOf(Math.max(...r.hours));
+      const late = [23, 0, 1, 2, 3, 4].reduce((a, h) => a + r.hours[h], 0);
+      const pad = (h) => (h < 10 ? '0' : '') + h + ':00';
+      out.push(['info', 'Patterns', 'Busiest hour: <b>' + pad(peak) + '</b>, ' + fmtPct(pct(r.hours[peak], hTot)) + ' of tokens.', pct(late, hTot) >= 10 ? fmtPct(pct(late, hTot)) + ' of tokens were spent between 23:00 and 05:00.' : '', '']);
+    }
+    if (usageDays && r.prev.cost > 0 && c.cost > r.prev.cost * 1.25) out.push(['info', 'Tokens', 'Spend is up <b>' + fmtPct(pct(c.cost - r.prev.cost, r.prev.cost)) + '</b> on the previous ' + usageDays + ' days.', fmtUsd(c.cost) + ' vs ' + fmtUsd(r.prev.cost) + ' API value.', '']);
+    const rank = { warn: 0, tip: 1, info: 2 };
+    return out.sort((a, b) => rank[a[0]] - rank[b[0]]);
+  }
+  // ranked count list: skills and connectors
+  const countRows = (entries, labelOf, limit) => {
+    const max = Math.max(1, ...entries.map((e) => e[1].n));
+    return entries.slice(0, limit).map(([k, v]) => '<li><div class="mkURow"><div class="mkURowTop"><span>' + escH(labelOf(k)) + '</span><b>' + v.n + '</b></div>' + meter(v.n, 0, max) +
+      '<div class="mkURowSub"><span>' + plural(v.chats, 'chat') + ' · last ' + fmtDay(v.last) + '</span></div></div></li>').join('');
+  };
+  function optHtml(r, d, when) {
+    const list = optChecks(r, d, when);
+    optPrompts = list.map((x) => x[4]);
+    const fixes = list.filter((x) => x[4]);
+    let h = doctorHtml(d.doctor) + '<section class="mkUCard mkUOptTop"><div><b>' + (fixes.length ? plural(fixes.length, 'thing') + ' to fix' : 'Nothing needs fixing') + '</b><small>' +
+      list.filter((x) => x[0] === 'tip').length + ' tips · checked skills, tools, files, tokens and habits in the ' + when + '</small></div>' +
+      (fixes.length ? '<button type="button" class="mkUFix mkUFixAll">Fix all with Claude</button>' : '') + '</section>';
+    h += '<section class="mkUCard mkUInsights mkUFind"><h4>Checks</h4><ul>' + list.map((x, i) => '<li data-t="' + x[0] + '"><em>' + escH(x[1]) + '</em><div>' + x[2] +
+      (x[3] ? '<small>' + x[3] + '</small>' : '') + '</div>' + (x[4] ? '<button type="button" class="mkUFix" data-i="' + i + '">Fix with Claude</button>' : '') + '</li>').join('') + '</ul></section>';
+    const sk = Object.entries(r.skills).sort((a, b) => b[1].n - a[1].n);
+    const mc = Object.entries(r.mcp).sort((a, b) => b[1].n - a[1].n);
+    h += '<div class="mkUSplit"><section class="mkUCard"><h4>Skill usage<small>' + sk.length + '</small></h4>' + (sk.length ? '<ul class="mkUList">' + countRows(sk, (k) => '/' + k, 8) + '</ul>' : '<p class="mkUMore">No skills used in this range.</p>') + '</section>' +
+      '<section class="mkUCard"><h4>Connectors<small>' + mc.length + '</small></h4>' + (mc.length ? '<ul class="mkUList">' + countRows(mc, mcpLabel, 8) + '</ul>' : '<p class="mkUMore">No connector calls in this range.</p>') + '</section></div>';
+    h += '<p class="mkUFoot">Fix with Claude puts a prompt in the message box. Nothing is sent or changed until you send it.</p>';
+    return h;
+  }
+  // Doctor Token: the weekly agent checkup (Tools/Doctor Token). Its review arrives in the usage data as d.doctor.
+  // "Run checkup now" puts a prompt in the box that runs run.sh (scan + agent on the account with the most room).
+  const DOCTOR_RUN = '';
+  let docPrompts = [];
+  function doctorHtml(doc) {
+    docPrompts = [];
+    if (!doc && !DOCTOR_RUN) return '';
+    let h = '<section class="mkUCard mkUDoc"><h4>Doctor Token<small>' + (doc ? 'checkup ' + escH(doc.date || '') + ' · ' + escH(doc.account || '') : 'no checkup yet') + '</small></h4>';
+    if (!doc || !Array.isArray(doc.items)) {
+      return h + '<p class="mkUMore">Doctor Token checks skills, connectors, hooks, .md files, memories, folders and spend every Monday with the morning brief.</p>' +
+        '<div class="mkUDocRun"><button type="button" class="mkUFix mkUFixAll mkUDocGo">Run checkup now</button></div></section>';
+    }
+    const base = doc.baseline || {};
+    h += '<p class="mkUDocSum">' + escH(doc.summary || '') + '</p>';
+    const bl = Object.keys(base).map((a) => escH(a) + ' ' + fmtTok(base[a] || 0)).join(' · ');
+    if (bl) h += '<p class="mkUMore">Loaded before you type: ' + bl + (doc.savable_tokens ? ' · about ' + fmtTok(doc.savable_tokens) + ' can go' : '') + '</p>';
+    h += '<ul class="mkUDocList">' + doc.items.map((it, i) => {
+      docPrompts[i] = it.fix || '';
+      return '<li data-t="' + (it.level === 'fix' ? 'warn' : it.level === 'ok' ? 'ok' : 'tip') + '"><em>' + escH(it.area || '') + '</em><div>' + escH(it.title || '') +
+        (it.detail ? '<small>' + escH(it.detail) + '</small>' : '') + '</div>' + (it.fix ? '<button type="button" class="mkUFix mkUDocFix" data-i="' + i + '">Fix with Claude</button>' : '') + '</li>';
+    }).join('') + '</ul>';
+    return h + '<div class="mkUDocRun"><button type="button" class="mkUFix mkUDocGo">Run checkup again</button></div></section>';
+  }
+  let optPrompts = [];
+  function fixWithClaude(text, btn) {
+    if (skillIntoBox(text)) { closeUsage(false); return; }
+    try { navigator.clipboard.writeText(text); btn.textContent = 'Copied, paste in a chat'; } catch (e) {}
+  }
+
   // share bar: first try then rework, a 2 px gap between them only when both exist
   const meter = (ok, re, max) => '<div class="mkUMeter">' + (ok > 0 ? '<i class="ok" style="width:' + pct(ok, max).toFixed(2) + '%"></i>' : '') +
     (re > 0 ? '<i class="re" style="width:max(2px, ' + pct(re, max).toFixed(2) + '%)"></i>' : '') + '</div>';
@@ -1325,8 +1626,10 @@
   function paintUsage() {
     if (!dash || dash.hidden) return;
     const range = RANGES.find((x) => x[0] === usageDays) || RANGES[0];
-    let h = '<header class="mkUHead"><div><strong>Usage</strong><small>' +
+    const optOn = usageView === 'opt';
+    let h = '<header class="mkUHead"><div><strong>' + (optOn ? 'Optimize' : 'Usage') + '</strong><small>' +
       (usageData ? 'Updated ' + sinceTxt(usageData.at) + ' · ' + range[2] : usageState === 'loading' ? 'Loading' : 'No data yet') + '</small></div>' +
+      '<button type="button" class="mkUOpt" aria-pressed="' + optOn + '" title="' + (optOn ? 'Back to usage' : 'Check what to fix') + '">' + ico(UI.opt, 14) + '<span>Optimize</span></button>' +
       '<div class="mkUSeg" role="tablist" aria-label="Time range">' + RANGES.map((x) => '<button type="button" role="tab" data-d="' + x[0] + '" aria-selected="' + (x[0] === usageDays) + '">' + x[1] + '</button>').join('') + '</div>' +
       '<button type="button" class="mkUExpand" aria-label="' + (usagePage ? 'Back to popup' : 'Open as page') + '" title="' + (usagePage ? 'Back to popup' : 'Open as page') + '">' +
       ico(usagePage ? UI.collapse : UI.expand, 16) + '</button>' +
@@ -1345,6 +1648,10 @@
     if (!c.tok) {
       h += '<p class="mkUEmpty">Nothing in the ' + range[2] + '. Try a longer range.</p></div>';
       dash.innerHTML = h;
+      return wireUsage();
+    }
+    if (optOn) {
+      dash.innerHTML = h + optHtml(r, usageData, range[2]) + '</div>';
       return wireUsage();
     }
     h += '<div class="mkUKpis">' +
@@ -1411,6 +1718,21 @@
     if (x) x.addEventListener('click', () => closeUsage(true));
     const ex = q('.mkUExpand', dash);
     if (ex) ex.addEventListener('click', () => setUsagePage(!usagePage));
+    const op = q('.mkUOpt', dash);
+    if (op) op.addEventListener('click', () => {
+      usageView = usageView === 'opt' ? 'stats' : 'opt';
+      if (usageView === 'opt' && usageDays && usageDays < 30) usageDays = 30; // a skill unused for a week says little
+      paintUsage(); dash.scrollTop = 0;
+      const b = q('.mkUOpt', dash); if (b) b.focus();
+    });
+    qa('.mkUFix', dash).forEach((b) => b.addEventListener('click', () => {
+      if (b.classList.contains('mkUDocGo')) fixWithClaude(DOCTOR_RUN, b);
+      else if (b.classList.contains('mkUDocFix')) fixWithClaude(docPrompts[Number(b.dataset.i)] || '', b);
+      else if (b.classList.contains('mkUFixAll')) {
+        const items = optPrompts.filter(Boolean);
+        fixWithClaude('Here is my Claude usage check (Milo Kit Optimize). Verify each item against my setup, then fix what is worth fixing, one at a time. Ask before archiving or changing settings.\n' + items.map((t, i) => (i + 1) + '. ' + t).join('\n'), b);
+      } else fixWithClaude(optPrompts[Number(b.dataset.i)] || '', b);
+    }));
     const tip = document.createElement('div');
     tip.className = 'mkUTip';
     tip.hidden = true;
@@ -1445,6 +1767,17 @@
     if (usagePage) { ['left', 'top', 'bottom', 'width', 'maxHeight'].forEach((k) => { dash.style[k] = ''; }); return; }
     const w = Math.min(720, window.innerWidth - 24);
     dash.style.width = w + 'px';
+    // moved by hand: stay there, kept fully inside the window (header always reachable)
+    if (usagePos) {
+      const left = Math.max(8, Math.min(usagePos[0], window.innerWidth - w - 8));
+      const top = Math.max(8, Math.min(usagePos[1], window.innerHeight - 120));
+      usagePos = [left, top];
+      dash.style.left = left + 'px';
+      dash.style.top = top + 'px';
+      dash.style.bottom = '';
+      dash.style.maxHeight = (window.innerHeight - top - 8) + 'px';
+      return;
+    }
     // opened from the sessions sidebar (no button in this pane): float centred over the chat, just below its header
     if (!dashAnchor || !dashAnchor.isConnected) {
       const top = Math.min(56, Math.round(window.innerHeight * 0.08));
@@ -1500,9 +1833,24 @@
       }, true);
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !dash.hidden) { e.stopPropagation(); if (usagePage) setUsagePage(false); else closeUsage(true); } }, true);
       window.addEventListener('resize', () => { if (!dash.hidden) placeUsage(); });
+      // drag the popup by its header (not in page mode, not from a button); the spot is kept until VS Code reloads
+      dash.addEventListener('pointerdown', (e) => {
+        if (usagePage || e.button !== 0 || !e.target.closest('.mkUHead') || e.target.closest('button')) return;
+        e.preventDefault();
+        const r0 = dash.getBoundingClientRect(), dx = e.clientX - r0.left, dy = e.clientY - r0.top;
+        dash.setPointerCapture(e.pointerId);
+        dash.setAttribute('data-drag', '');
+        const move = (ev) => { usagePos = [ev.clientX - dx, ev.clientY - dy]; placeUsage(); };
+        const up = () => { dash.removeAttribute('data-drag'); dash.removeEventListener('pointermove', move); dash.removeEventListener('pointerup', up); dash.removeEventListener('pointercancel', up); };
+        dash.addEventListener('pointermove', move);
+        dash.addEventListener('pointerup', up);
+        dash.addEventListener('pointercancel', up);
+      });
+      dash.addEventListener('dblclick', (e) => { if (!usagePage && e.target.closest('.mkUHead') && !e.target.closest('button')) { usagePos = null; placeUsage(); } });
     }
     dashAnchor = anchor;
     usageDays = 7;
+    usageView = 'stats';
     dash.hidden = false;
     if (!usageData) usageState = 'loading';
     placeUsage();
@@ -1917,11 +2265,10 @@
     });
   }
 
-  // 15. Skills: a "Skills" section in the sessions sidebar, between Account & usage and Session manager. It borrows
-  //     Claude's own section header (same toggle, chevron and label) and a card like the account card. Each skill
-  //     opens to its actions; clicking an action puts its text in the message box. The list comes from lib/skills.js
-  //     (resources/mk-skills.css, base64 JSON keyed by account email). The sidebar is its own webview, so the text
-  //     rides Claude's "open Account & usage" request with mk:"skill:<text>" to the chat pane (see section 11).
+  // 15. Skills: a bolt button in the chat header, before the hx-flow comments button (2026-11-27: moved out of the
+  //     sessions sidebar). It opens a popup with search and the skill list; each skill opens to its actions and
+  //     clicking an action puts its text in the message box. The list comes from lib/skills.js
+  //     (resources/mk-skills.css, base64 JSON keyed by account email).
   const SK = {
     bolt: 'M13 10H20L11 23V14H4L13 1V10Z',
     add: 'M11 11V5H13V11H19V13H13V19H11V13H5V11H11Z',
@@ -1929,8 +2276,7 @@
     search: 'M18.031 16.6168L22.3137 20.8995L20.8995 22.3137L16.6168 18.031C15.0769 19.263 13.124 20 11 20C6.032 20 2 15.968 2 11C2 6.032 6.032 2 11 2C15.968 2 20 6.032 20 11C20 13.124 19.263 15.0769 18.031 16.6168ZM16.0247 15.8748C17.2475 14.6146 18 12.8956 18 11C18 7.1325 14.8675 4 11 4C7.1325 4 4 7.1325 4 11C4 14.8675 7.1325 18 11 18C12.8956 18 14.6146 17.2475 15.8748 16.0247L16.0247 15.8748Z',
     chev: 'M13.1717 12.0007L8.22192 7.05093L9.63614 5.63672L16.0001 12.0007L9.63614 18.3646L8.22192 16.9504L13.1717 12.0007Z',
   };
-  let skStore = null, skState = 'idle', skHead = null, skBody = null, skOpenName = '', skQuery = '', skSig = '';
-  let skCollapsed = store.get('mkSkills') !== 'open';
+  let skStore = null, skState = 'idle', skPop = null, skOpenName = '', skQuery = '', skSig = '';
 
   function loadSkills(done) {
     const ref = qa('link[rel="stylesheet"]').find((l) => /\/webview\/index\.css/.test(l.href));
@@ -1984,11 +2330,11 @@
   }
 
   function paintSkills() {
-    if (!skBody) return;
-    const list = q('.mkSkList', skBody);
+    if (!skPop) return;
+    const list = q('.mkSkList', skPop);
     const groups = skGroups();
     const total = groups.reduce((a, g) => a + g.skills.length, 0);
-    const count = q('.mkSkCount', skHead);
+    const count = q('.mkNotesHead > span', skPop);
     if (count) count.textContent = total ? String(total) : '';
     const words = skQuery.toLowerCase().split(/\s+/).filter(Boolean);
     const sig = JSON.stringify([skState, skQuery, skOpenName, groups.map((g) => g.label + g.skills.map((s) => s.n + s.a.length).join())]);
@@ -2045,98 +2391,116 @@
   window.addEventListener('mk-dash', (e) => {
     if (typeof e.detail === 'string' && e.detail.indexOf('skill:') === 0) skillIntoBox(e.detail.slice(6));
   });
-  function skillToChat(text) {
-    if (q('[class*="messagesContainer_"]') && skillIntoBox(text)) return;
-    const conn = window.__ccConn;
-    if (conn && conn.sendRequest) conn.sendRequest({ type: 'open_account_usage', mk: 'skill:' + text }).catch(() => {});
-  }
-
-  function setSkCollapsed(v) {
-    skCollapsed = v;
-    store.set('mkSkills', v ? 'closed' : 'open');
-    const t = q('button', skHead);
-    t.setAttribute('aria-expanded', String(!v));
-    t.title = v ? 'Expand skills' : 'Collapse skills';
-    const chev = q('svg', t);
-    const base = chev && Array.from(chev.classList).find((c) => c.indexOf('sectionChevron_') === 0);
-    if (base) chev.classList.toggle(base.replace('sectionChevron_', 'sectionChevronExpanded_'), !v);
-    skBody.hidden = v;
-    if (!v) { skSig = ''; paintSkills(); loadSkills(paintSkills); }
-  }
-
-  function makeSkills(accHead) {
-    const accToggle = q(':scope > button', accHead);
-    const chevSrc = q('svg', accToggle);
-    const label = q('[class*="sectionLabel_"]', accToggle);
-    skHead = document.createElement('div');
-    skHead.className = accHead.className + ' mkSkHead';
-    const t = document.createElement('button');
-    t.type = 'button';
-    t.className = accToggle.className;
-    if (chevSrc) {
-      const c = chevSrc.cloneNode(true);
-      Array.from(c.classList).filter((x) => x.indexOf('sectionChevronExpanded_') === 0).forEach((x) => c.classList.remove(x));
-      t.appendChild(c);
-    }
-    const sp = document.createElement('span');
-    sp.className = label ? label.className : '';
-    sp.textContent = 'Skills';
-    t.appendChild(sp);
-    t.addEventListener('click', () => setSkCollapsed(!skCollapsed));
-    skHead.appendChild(t);
-    const count = document.createElement('span');
-    count.className = 'mkSkCount';
-    skHead.appendChild(count);
-
-    skBody = document.createElement('div');
-    skBody.className = 'mkSkBody';
-    skBody.innerHTML = '<label class="mkSkSearch">' + ico(SK.search, 14) + '<input type="text" placeholder="Search skills" aria-label="Search skills" spellcheck="false"></label><div class="mkSkList"></div>';
-    const input = q('input', skBody);
+  function openSkills(btn) {
+    skPop = document.createElement('div');
+    skPop.className = 'mkNotesPop mkSkPop';
+    skPop.setAttribute('role', 'dialog');
+    skPop.setAttribute('aria-label', 'Skills');
+    const r = btn.getBoundingClientRect();
+    skPop.style.top = (r.bottom + 6) + 'px';
+    skPop.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+    skPop.innerHTML = '<div class="mkNotesHead"><b>Skills</b><span></span></div>' +
+      '<label class="mkSkSearch">' + ico(SK.search, 14) + '<input type="text" placeholder="Search skills" aria-label="Search skills" spellcheck="false"></label><div class="mkSkList"></div>';
+    document.body.appendChild(skPop);
+    btn.setAttribute('aria-expanded', 'true');
+    const input = q('input', skPop);
+    input.value = skQuery;
     input.addEventListener('input', () => { skQuery = input.value.trim(); paintSkills(); });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Escape' && input.value) { e.stopPropagation(); input.value = ''; skQuery = ''; paintSkills(); } });
-    skBody.addEventListener('click', (e) => {
+    skPop.addEventListener('click', (e) => {
       const act = e.target instanceof Element && e.target.closest('.mkSkAct');
-      if (act) {
-        skillToChat(act.getAttribute('data-text'));
-        act.setAttribute('data-added', '');
-        q('.mkSkAdd', act).innerHTML = ico(SK.check, 14);
-        setTimeout(() => { act.removeAttribute('data-added'); const a = q('.mkSkAdd', act); if (a) a.innerHTML = ico(SK.add, 14); }, 1400);
-        return;
-      }
+      if (act) { skillIntoBox(act.getAttribute('data-text')); closeSkills(); return; }
       const row = e.target instanceof Element && e.target.closest('.mkSkRow');
       if (!row) return;
       const name = row.getAttribute('data-name');
       skOpenName = skOpenName === name ? '' : name;
       paintSkills();
-      const again = qa('.mkSkRow', skBody).find((r) => r.getAttribute('data-name') === name);
+      const again = qa('.mkSkRow', skPop).find((x) => x.getAttribute('data-name') === name);
       if (again) { again.focus(); if (skOpenName) again.parentElement.scrollIntoView({ block: 'nearest' }); }
     });
-    setSkCollapsed(skCollapsed);
+    skSig = '';
+    paintSkills();
+    loadSkills(paintSkills);
+    input.focus();
+    setTimeout(() => { document.addEventListener('mousedown', skOutside, true); document.addEventListener('keydown', skKey, true); }, 0);
+  }
+  function closeSkills() {
+    if (skPop) skPop.remove();
+    skPop = null;
+    const b = q('.mkSkBtn');
+    if (b) b.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('mousedown', skOutside, true);
+    document.removeEventListener('keydown', skKey, true);
+  }
+  function skOutside(e) { if (skPop && !skPop.contains(e.target) && !e.target.closest('.mkSkBtn')) closeSkills(); }
+  // Esc clears the search first, then closes
+  function skKey(e) {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    const input = skPop && q('input', skPop);
+    if (input && input.value) { input.value = ''; skQuery = ''; paintSkills(); } else closeSkills();
   }
 
-  // keep the section right before Session manager (React re-inserts its own nodes; ours follow)
+  // header: [tokens][skills][comments][Bookmarks][map]
   function syncSkills() {
-    const accToggle = q('[class*="sectionHeader_"] > button[title*="ccount & usage"]');
-    if (!accToggle || off('skills')) { if (skHead) { skHead.remove(); skBody.remove(); } return; }
-    const accHead = accToggle.parentElement;
-    if (!skHead) makeSkills(accHead);
-    const sesToggle = q('[class*="sectionHeader_"] > button[title*="ession manager"]');
-    const ref = sesToggle ? sesToggle.parentElement : null;
-    const parent = ref ? ref.parentElement : accHead.parentElement;
-    if (ref) {
-      if (skBody.nextElementSibling !== ref) parent.insertBefore(skBody, ref);
-      if (skHead.nextElementSibling !== skBody) parent.insertBefore(skHead, skBody);
-    } else if (skHead.parentElement !== parent) { parent.appendChild(skHead); parent.appendChild(skBody); }
-    if (!skBody.hidden) paintSkills();
+    const usage = q('.ccUsage');
+    const header = usage && usage.parentElement;
+    let b = header && q(':scope > .mkSkBtn', header);
+    if (!header || off('skills')) { if (b) b.remove(); if (skPop) closeSkills(); return; }
+    if (!b) {
+      b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mkSkBtn';
+      b.innerHTML = ico(SK.bolt, 16);
+      b.title = 'Skills';
+      b.setAttribute('aria-label', 'Skills');
+      b.setAttribute('aria-haspopup', 'dialog');
+      b.setAttribute('aria-expanded', 'false');
+      b.addEventListener('click', (e) => { e.stopPropagation(); if (skPop) closeSkills(); else openSkills(b); });
+    }
+    const ref = q(':scope > .mkNotesBtn', header) || q(':scope > .mkSpace', header) || q(':scope > button[aria-label="Bookmarks"]', header) || q(':scope > .mkMapToggle', header);
+    if (ref ? b.nextElementSibling !== ref : b.parentElement !== header) header.insertBefore(b, ref || null);
   }
 
-  setInterval(() => { syncAgents(); syncTokens(); syncSpace(); syncAcctDash(); syncSkills(); syncMcp(); syncFinal(); syncReplies(); syncQuotes(); }, 1000);
+  // 16. Launcher + project placeholder. A new chat shows one-click starters under Milo in place of Claude's rotating
+  //     tip; a click fills the message box (never sends). The message box placeholder names the project, read from
+  //     the session title with the same words the workbench tab tags use. PERSONAL: LAUNCH holds Jaafar's own
+  //     prompts; the public kit should ship an empty list.
+  const LAUNCH = [];
+  const PROJECTS = [];
+  const FOCUS_HINT = /to focus or unfocus Claude/;
+  function syncLaunch() {
+    const box = q('[class^="container_"]:has(> [class^="messageContainer_"])');
+    if (!box || off('launch') || !LAUNCH.length) return;
+    let bar = q(':scope > .mkLaunch', box);
+    if (bar) return;
+    bar = document.createElement('div');
+    bar.className = 'mkLaunch';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Start with');
+    bar.innerHTML = LAUNCH.map(([label, text]) => '<button type="button" data-text="' + escH(text) + '">' + escH(label) + '</button>').join('');
+    bar.addEventListener('click', (e) => {
+      const b = e.target instanceof Element && e.target.closest('button[data-text]');
+      if (b) skillIntoBox(b.getAttribute('data-text'));
+    });
+    box.appendChild(bar);
+  }
+  function syncPlaceholder() {
+    const box = composerInput();
+    if (!box) return;
+    const cur = box.getAttribute('data-placeholder') || '';
+    if (!FOCUS_HINT.test(cur)) return; // Claude's other hints (queue, attach, suggestions) stay
+    const title = (q('[class*="titleText_"]') || {}).textContent || '';
+    const hit = PROJECTS.find(([, re]) => re.test(title));
+    box.setAttribute('data-placeholder', hit ? hit[0] + ' · message Claude' : 'Message Claude');
+  }
+
+  setInterval(() => { syncAgents(); syncTokens(); syncSpace(); syncAcctDash(); syncSkills(); syncMcp(); syncFinal(); syncReplies(); syncQuotes(); syncLaunch(); syncPlaceholder(); }, 1000);
 
   let timer = 0;
-  function schedule() { if (!timer) timer = setTimeout(() => { timer = 0; build(); syncAgents(); syncTokens(); syncSpace(); syncAcctDash(); syncSkills(); syncMcp(); syncTypes(); syncFinal(); syncReplies(); syncQuotes(); }, 200); }
+  function schedule() { if (!timer) timer = setTimeout(() => { timer = 0; build(); syncAgents(); syncTokens(); syncSpace(); syncAcctDash(); syncSkills(); syncMcp(); syncTypes(); syncFinal(); syncReplies(); syncQuotes(); syncLaunch(); syncPlaceholder(); }, 200); }
   // React to Claude's DOM only. Mutations inside the kit's own elements (map, chips, panel, held bubbles,
   // thumbnails) would otherwise re-trigger build() + syncAgents() in an endless 200 ms loop.
-  const OWN = '.mkMap, .mkAgents, .mkTasks, .mkPanel, .mkHeld, .mkThumb, .mkMapToggle, .mkTokens, .mkSpace, .mkDashBtn, .mkMcp, .mkUsage, .mkQuoteBtn, .mkReply, .mkSkHead, .mkSkBody';
+  const OWN = '.mkMap, .mkAgents, .mkTasks, .mkPanel, .mkHeld, .mkThumb, .mkMapToggle, .mkTokens, .mkSpace, .mkDashBtn, .mkMcp, .mkUsage, .mkQuoteBtn, .mkReply, .mkSkBtn, .mkSkPop, .mkNotesBtn, .mkNotesPop, .mkLaunch';
   const isOwn = (n) => { const el = n && (n.nodeType === 1 ? n : n.parentElement); return !!(el && el.closest(OWN)); };
   new MutationObserver((list) => {
     placeModelMenu();

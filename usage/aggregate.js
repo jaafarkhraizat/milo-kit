@@ -20,7 +20,7 @@ const DIR = path.join(HOME, '.claude', 'milo-usage');
 const CACHE = path.join(DIR, 'cache.json');
 const LOCK = path.join(DIR, 'lock');
 const OUT_JSON = path.join(DIR, 'usage.json');
-const VERSION = 6; // bump when the per-file summary shape or rules change (drops the cache)
+const VERSION = 7; // bump when the per-file summary shape or rules change (drops the cache)
 const FORCE = process.argv.includes('--force');
 const PRINT = process.argv.includes('--print');
 
@@ -39,6 +39,13 @@ const CORRECTION_START = /^(no\b|nope|not quite|wrong|still\b|again\b|undo|rever
 const REVISION = /\b(too (light|dark|bright|big|small|fast|slow|much|little|harsh|busy|heavy|thin|thick|close|far|long|short|wide|narrow|tight|loose)|(a )?(bit|couple|little|few|slightly|tiny bit) (more|less|darker|lighter|bigger|smaller|higher|lower)|make (it|them|this|that|the [\w -]{1,30}) (more|less|smaller|bigger|nicer|smoother|faster|slower|darker|lighter|subtle|cleaner|thinner|thicker|wider|narrower)|instead of|should (be|remain|stay|look|not)|needs? to be|i (don'?t|do not|hate|dislike) (like )?(the|this|it|how)|not (nice|good|great|clear|visible|readable|aligned|centered)|looks (like|weird|wierd|bad|wrong|cheap|generic|flat|off)|feels (off|weird|wierd|wrong|heavy|cheap)|can'?t (see|read|skim)|hard to (see|read))\b/;
 const CORRECTION_ANY = /\b(still (not|doesn'?t|don'?t|looks|broken|off|the same|happening|showing|there|wrong|missing|isn'?t)|not working|doesn'?t work|didn'?t work|isn'?t working|did not work|does not work|try again|same (issue|problem|error|thing|bug)|not what i (asked|wanted|meant)|broke|broken again|nothing changed|no change|you changed|looks off|is off|feels off|still off|not fixed|didn'?t fix|wrong again|missing|not (showing|visible|loading|updating|applied|there)|doesn'?t (show|load|appear|update|change)|disappeared|is gone|went away|unable to|still esit|still exist|looks like (shit|crap)|horseshit|ugly|terrible|needs fixing|fix this)\b/;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+// slash commands that are Claude Code's own, not skills
+const BUILTIN_CMDS = new Set(['clear', 'compact', 'model', 'config', 'mcp', 'resume', 'login', 'logout', 'cost', 'context', 'usage', 'help', 'status',
+  'exit', 'quit', 'memory', 'permissions', 'agents', 'hooks', 'ide', 'doctor', 'bug', 'feedback', 'rewind', 'export', 'add-dir', 'plugin', 'plugins',
+  'fast', 'effort', 'vim', 'theme', 'terminal-setup', 'statusline', 'output-style', 'tasks', 'todos', 'release-notes', 'upgrade', 'privacy-settings',
+  'artifacts', 'workflows', 'insights', 'stats', 'skills', 'btw', 'rename', 'review', 'pr-comments', 'install-github-app']);
+// "anthropic-skills:docx" and "/docx" both count as "docx"
+const skillKey = (n) => String(n).toLowerCase().replace(/^\//, '').split(':').pop();
 
 // ── Areas: which project a file belongs to ──────────────────────────────────
 // folders whose children are projects (Work/<client>, Tools/<tool>, ~/Developer/<repo>)
@@ -121,8 +128,9 @@ const isContinuation = (t) => t.length < 40 && !TYPES.some(([, re]) => re.test(f
 async function parseFile(file, parentHint) {
   const s = {
     title: '', first: '', cwd: '', start: 0, end: 0, models: {}, costRuns: {}, apiErrors: 0, compactions: 0,
-    interrupts: 0, linesAdded: 0, linesRemoved: 0, turns: [], edits: {}, tools: {},
+    interrupts: 0, linesAdded: 0, linesRemoved: 0, turns: [], edits: {}, tools: {}, skills: {}, toolErr: {},
   };
+  const toolIds = new Map(); // tool_use id -> tool name, to pin errors on the tool that failed
   const seenMsg = new Map(); // message id -> [turn, usage]
   let turn = null;
   const newTurn = (ts, text, kind) => {
@@ -168,13 +176,19 @@ async function parseFile(file, parentHint) {
       const content = m.content;
       if (Array.isArray(content)) {
         for (const b of content) {
-          if (b && b.type === 'tool_result' && b.is_error && turn) turn.errs++;
+          if (b && b.type === 'tool_result' && b.is_error) {
+            if (turn) turn.errs++;
+            const tn = toolIds.get(b.tool_use_id);
+            if (tn) s.toolErr[tn] = (s.toolErr[tn] || 0) + 1;
+          }
           if (b && b.type === 'text' && typeof b.text === 'string' && b.text.startsWith('[Request interrupted')) s.interrupts++;
         }
       } else if (typeof content === 'string' && content.startsWith('[Request interrupted')) s.interrupts++;
       if (d.isMeta) continue;
       const raw = promptText(content);
       if (raw === null || isWake(raw)) continue;
+      const cmd = /<command-name>\/?([\w:.-]+)<\/command-name>/.exec(raw);
+      if (cmd && !BUILTIN_CMDS.has(cmd[1].toLowerCase())) { const k = skillKey(cmd[1]); s.skills[k] = (s.skills[k] || 0) + 1; }
       const t = cleanPrompt(raw);
       if (isNoise(t)) continue;
       const hadPrompt = s.turns.some((x) => x.kind === 'prompt');
@@ -208,7 +222,9 @@ async function parseFile(file, parentHint) {
           tt.tools++;
           const name = b.name.startsWith('mcp__') ? 'mcp:' + b.name.split('__')[1] : b.name;
           s.tools[name] = (s.tools[name] || 0) + 1;
+          if (b.id) toolIds.set(b.id, name);
           const inp = b.input || {};
+          if (b.name === 'Skill' && inp.skill) { const k = skillKey(inp.skill); s.skills[k] = (s.skills[k] || 0) + 1; }
           const fp = inp.file_path || inp.notebook_path;
           if (EDIT_TOOLS.has(b.name)) {
             tt.edits++;
@@ -256,6 +272,33 @@ async function parseFile(file, parentHint) {
 const W = [1, 1.25, 0.1, 5];
 const weigh = (v) => v[0] * W[0] + v[1] * W[1] + v[2] * W[2] + v[3] * W[3];
 const family = (m) => (/opus/.test(m) ? 'opus' : /sonnet/.test(m) ? 'sonnet' : /haiku/.test(m) ? 'haiku' : 'other');
+
+// ── Installed skills ────────────────────────────────────────────────────────
+// user-level skills for every Claude account: name, description length (its share of every chat's skill list),
+// last change. Same skill in several accounts counts once.
+function installedSkills() {
+  const dirs = [path.join(HOME, '.claude', 'skills')];
+  const acc = path.join(HOME, 'Library', 'Application Support', 'ClaudeAccounts');
+  try { fs.readdirSync(acc).forEach((a) => dirs.push(path.join(acc, a, 'skills'))); } catch (e) {}
+  const out = new Map();
+  for (const dir of dirs) {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch (e) { continue; }
+    for (const n of names) {
+      const f = path.join(dir, n, 'SKILL.md');
+      let text, st;
+      try { text = fs.readFileSync(f, 'utf8'); st = fs.statSync(f); } catch (e) { continue; }
+      const fm = (/^---\r?\n([\s\S]*?)\r?\n---/.exec(text) || [])[1] || '';
+      const name = skillKey(((/^name:\s*(.+)$/m.exec(fm) || [])[1] || n).replace(/^["']|["']$/g, '').trim());
+      const dm = /^description:\s*([\s\S]*?)(?=\n[\w-]+:|$)/m.exec(fm);
+      if (!out.has(name)) out.set(name, [name, dm ? dm[1].replace(/\s+/g, ' ').trim().length : 0, Math.round(st.mtimeMs / 1000)]);
+    }
+  }
+  return Array.from(out.values()).sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+// latest Doctor Token review (Tools/Doctor Token/publish.py copies it here); shown in the Optimize view
+function readDoctor() { try { return JSON.parse(fs.readFileSync(path.join(DIR, 'doctor.json'), 'utf8')); } catch (e) { return null; } }
 
 // ── Main ────────────────────────────────────────────────────────────────────
 function listFiles() {
@@ -367,6 +410,11 @@ async function main() {
       parts.forEach(({ s }) => Object.entries(s.edits || {}).forEach(([fp, n]) => { edits[fp] = (edits[fp] || 0) + n; }));
       const tools = {};
       parts.forEach(({ s }) => Object.entries(s.tools || {}).forEach(([k, n]) => { tools[k] = (tools[k] || 0) + n; }));
+      const skills = {}, toolErr = {};
+      parts.forEach(({ s }) => {
+        Object.entries(s.skills || {}).forEach(([k, n]) => { skills[k] = (skills[k] || 0) + n; });
+        Object.entries(s.toolErr || {}).forEach(([k, n]) => { toolErr[k] = (toolErr[k] || 0) + n; });
+      });
       const hot = Object.entries(edits).filter((e) => e[1] >= 3).sort((a, b) => b[1] - a[1]).slice(0, 6)
         .map(([fp, n]) => [fp.replace(HOME, '~'), n]);
       rows.push({
@@ -374,10 +422,11 @@ async function main() {
         cost: rec ? 1 : 0, api: main.apiErrors, cmp: main.compactions, int: main.interrupts,
         la: Object.values(main.costRuns || {}).reduce((a, r) => a + r.a, 0), lr: Object.values(main.costRuns || {}).reduce((a, r) => a + r.r, 0),
         hot, tools: Object.entries(tools).sort((a, b) => b[1] - a[1]).slice(0, 12), t: tr,
+        sk: Object.entries(skills), te: Object.entries(toolErr), mcp: Object.entries(tools).filter(([k]) => k.startsWith('mcp:')).map(([k, n]) => [k.slice(4), n]),
       });
     }
     rows.sort((a, b) => b.end - a.end);
-    const out = { v: VERSION, at: Math.round(Date.now() / 1000), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, areas, types, models, sessions: rows };
+    const out = { v: VERSION, at: Math.round(Date.now() / 1000), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, areas, types, models, inst: installedSkills(), doctor: readDoctor(), sessions: rows };
     const json = JSON.stringify(out);
     fs.writeFileSync(OUT_JSON, json);
     // one stylesheet per installed Claude Code extension (VS Code, Insiders, Cursor, VSCodium)

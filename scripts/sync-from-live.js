@@ -45,6 +45,14 @@ text = text.replace(/^([ \t]*\/\/)(.*)$/gm, (all, lead, body) => {
 // so the maintainer's own picks never ship.
 text = require('../lib/apply.js').resetText(text, initials);
 
+// personal chat-extras settings (launcher prompts, project names, comments button, Doctor Token) ship empty or off
+const scrub = require('./public-scrub.js');
+text = scrub.scrub(text);
+if (!text.includes("if (!doc && !DOCTOR_RUN) return '';")) {
+  text = text.replace("docPrompts = [];\\n    let h = ", "docPrompts = [];\\n    if (!doc && !DOCTOR_RUN) return '';\\n    let h = ");
+}
+if (scrub.LEAKS.test(text)) { console.error('personal chat settings still present'); process.exit(1); }
+
 // workbench script imports point at this machine; install.js adds the kit's own import instead
 text = jsonc.applyEdits(text, jsonc.modify(text, ['custom-ui-style.external.imports'], undefined, { formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' } }));
 

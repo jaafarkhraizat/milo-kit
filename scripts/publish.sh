@@ -20,6 +20,8 @@ git -C "$WORK" pull --ff-only --quiet || true
 # docs/ = internal design notes. Never published.
 node "$KIT/scripts/build-extension.js"
 rsync -a --delete --exclude .git --exclude .DS_Store --exclude '.!*' --exclude '*.bak' --exclude /docs/ "$KIT/" "$WORK/"
+# personal chat-extras settings ship empty or off in the public source
+node "$KIT/scripts/public-scrub.js" "$WORK/src/chat-extras.js"
 # last guard: nothing personal or machine-specific goes public
 if grep -rIl -E "/Users/|Archive Zero|iCloud Drive|jaafarkhraizat@|sk-ant-|ghp_" "$WORK" --exclude-dir=.git --exclude=publish.sh --exclude=sync-from-live.js; then
   echo "Refusing to publish: personal data in the files above." >&2

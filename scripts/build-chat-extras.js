@@ -133,7 +133,11 @@ const rules = {
   '[class*="header_"] > [class*="titleGroup_"]': { 'display': 'none !important' },
   '[class*="header_"]:has(> .ccUsage) > button[aria-label="Session history"], [class*="header_"]:has(> .ccUsage) > button[aria-label="New session"], [class*="header_"]:has(> .ccUsage) > button[aria-label="Learn Claude Code"]': { 'display': 'none !important' },
   // Claude's chat header is a flex row with no align-items, so fixed-height kit pills (tasks, MCP) sat at the top
-  '[class*="header_"]:has(> .ccUsage)': { 'align-items': 'center' },
+  // Left: usage, agents, MCP. Right: icon buttons (Space, Bookmarks, map), pushed over by the ::before spacer.
+  // Token count sits on the right, just before the icon buttons (2026-11-27: Jaafar wants it beside the icons, not centred).
+  '[class*="header_"]:has(> .ccUsage)': { 'align-items': 'center', 'position': 'relative' },
+  '[class*="header_"]:has(> .ccUsage)::before': { 'content': '""', 'order': '1', 'flex': '1 1 0', 'min-width': '0' },
+  '[class*="header_"]:has(> .ccUsage) > .mkTokens, [class*="header_"]:has(> .ccUsage) > .mkSkBtn, [class*="header_"]:has(> .ccUsage) > .mkNotesBtn, [class*="header_"]:has(> .ccUsage) > .mkSpace, [class*="header_"]:has(> .ccUsage) > button[aria-label="Bookmarks"], [class*="header_"]:has(> .ccUsage) > .mkMapToggle': { 'order': '2' },
   '.ccUsage': { 'margin': '0 8px 0 4px' },
   // chat map toggle: matches Claude's header icon buttons (28 px, ghost hover); lit only on hover, keyboard focus or open
   '.mkMapToggle': {
@@ -146,10 +150,10 @@ const rules = {
   '.mkMapToggle:focus:not(:focus-visible):not(:hover)': { 'background': 'transparent', 'color': 'var(--app-secondary-foreground)' },
   '.mkMapToggle:focus-visible': { 'box-shadow': '0 0 0 2px rgba(130, 169, 245, 0.5)' },
   '.mkMapToggle[aria-pressed="true"]': { 'color': '#82a9f5 !important', 'background': 'rgba(63, 116, 224, 0.16) !important', 'border-radius': '8px' },
-  // tokens spent in this chat: a quiet pill with an amber coin, centred in the header's free space (auto margins push
-  // the dashboard / Bookmarks / map group to the right edge). Read-only; hover shows the breakdown tooltip.
+  // tokens spent in this chat: a quiet pill with an amber coin, right before the icon buttons. Read-only; hover
+  // shows the breakdown tooltip.
   '.mkTokens': {
-    'display': 'inline-flex', 'align-items': 'center', 'gap': '5px', 'flex': 'none', 'align-self': 'center', 'margin': '0 auto', 'height': '22px',
+    'display': 'inline-flex', 'align-items': 'center', 'gap': '5px', 'flex': 'none', 'margin': '0 6px 0 0', 'height': '22px',
     'padding': '0 9px 0 7px', 'box-sizing': 'border-box', 'border-radius': '999px', 'background': 'rgba(255, 255, 255, 0.035)',
     'box-shadow': 'inset 0 0 0 1px rgba(255, 255, 255, 0.06)', 'font': "500 11px/1 'Geist Mono', 'JetBrains Mono', Menlo, monospace",
     'font-variant-numeric': 'tabular-nums', 'letter-spacing': '0.01em', 'color': '#aab2bf', 'cursor': 'default', 'user-select': 'none', 'white-space': 'nowrap',
@@ -158,7 +162,6 @@ const rules = {
   '.mkTokens > svg': { 'display': 'block', 'flex': 'none', 'color': '#e5c07b' },
   '.mkTokens > b': { 'font-weight': '500' },
   '.mkTokens[hidden]': { 'display': 'none !important' },
-  '.mkTokens[hidden] + *': { 'margin-left': 'auto' },
   // usage dashboard: icon button in the "Account & usage" header, left of Claude's "View details" arrow (same 28 px
   // ghost shape); it takes the arrow's auto margin so both sit together on the right
   '.mkDashBtn': {
@@ -203,6 +206,54 @@ const rules = {
   '.mkSpace:hover': { 'background': 'var(--app-ghost-button-hover-background)', 'color': 'var(--app-primary-foreground)' },
   '.mkSpace:focus:not(:focus-visible):not(:hover)': { 'background': 'transparent', 'color': 'var(--app-secondary-foreground)' },
   '.mkSpace:focus-visible': { 'box-shadow': '0 0 0 2px rgba(130, 169, 245, 0.5)' },
+  // hx-flow comments button (Space slot) + popup
+  '.mkNotesBtn': {
+    'display': 'inline-flex', 'align-items': 'center', 'gap': '4px', 'flex': 'none', 'height': '28px', 'min-width': '28px', 'padding': '0 6px', 'margin': '0',
+    'box-sizing': 'border-box', 'justify-content': 'center', 'appearance': 'none', 'border': '0', 'border-radius': '8px', 'background': 'transparent',
+    'color': 'var(--app-secondary-foreground)', 'cursor': 'pointer', 'outline': 'none', 'transition': 'background 120ms cubic-bezier(.4, 0, .2, 1), color 120ms cubic-bezier(.4, 0, .2, 1)',
+  },
+  '.mkNotesBtn > svg': { 'display': 'block', 'flex': 'none' },
+  '.mkNotesBtn > b': { 'font': "600 11px/1 'Geist Mono', Menlo, monospace", 'font-variant-numeric': 'tabular-nums' },
+  '.mkNotesBtn > b:empty': { 'display': 'none' },
+  '.mkNotesBtn[data-has]': { 'color': '#82a9f5' },
+  '.mkNotesBtn:hover': { 'background': 'var(--app-ghost-button-hover-background)', 'color': 'var(--app-primary-foreground)' },
+  '.mkNotesBtn:focus-visible': { 'box-shadow': '0 0 0 2px rgba(130, 169, 245, 0.5)' },
+  '.mkNotesPop': {
+    'position': 'fixed', 'z-index': '1000', 'width': 'min(380px, calc(100vw - 16px))', 'max-height': 'min(520px, calc(100vh - 80px))', 'display': 'flex', 'flex-direction': 'column',
+    'background': 'var(--app-primary-background, #1b1c20)', 'border': '1px solid rgba(255, 255, 255, 0.1)', 'border-radius': '12px',
+    'box-shadow': '0 16px 40px -12px rgba(0, 0, 0, 0.6)', 'overflow': 'hidden',
+  },
+  '.mkNotesHead': { 'display': 'flex', 'align-items': 'baseline', 'gap': '8px', 'padding': '12px 14px 10px', 'border-bottom': '1px solid rgba(255, 255, 255, 0.07)' },
+  '.mkNotesHead > b': { 'font-size': '13px', 'font-weight': '600', 'color': 'var(--app-primary-foreground)' },
+  '.mkNotesHead > span': { 'font': "500 11px/1 'Geist Mono', Menlo, monospace", 'color': '#82a9f5' },
+  '.mkNotesList': { 'flex': '1', 'min-height': '0', 'overflow': 'auto', 'padding': '4px 6px 6px' },
+  '.mkNotesProj': { 'display': 'flex', 'align-items': 'center', 'gap': '8px', 'padding': '10px 8px 4px', 'font-size': '11px', 'font-weight': '600', 'color': 'var(--app-secondary-foreground)' },
+  '.mkNotesProj > code': { 'font': "500 10.5px/1 'Geist Mono', Menlo, monospace", 'color': '#7c8492' },
+  '.mkNotesRow': { 'display': 'flex', 'gap': '10px', 'align-items': 'flex-start', 'padding': '8px', 'border-radius': '8px', 'cursor': 'pointer' },
+  '.mkNotesRow:hover': { 'background': 'rgba(255, 255, 255, 0.05)' },
+  '.mkNotesRow[data-off]': { 'cursor': 'pointer' },
+  '.mkNotesRow > input': { 'margin': '2px 0 0', 'flex': 'none', 'accent-color': '#3f74e0', 'width': '14px', 'height': '14px' },
+  '.mkNotesTick': { 'flex': 'none', 'width': '14px', 'height': '14px', 'margin-top': '2px', 'border-radius': '50%', 'background': 'rgba(76, 175, 122, 0.22)', 'box-shadow': 'inset 0 0 0 1px rgba(111, 207, 151, 0.5)' },
+  '.mkNotesTxt': { 'display': 'grid', 'gap': '3px', 'min-width': '0' },
+  '.mkNotesTxt[data-url]:hover .mkNotesBody': { 'text-decoration': 'underline', 'text-decoration-color': 'rgba(130, 169, 245, 0.5)', 'text-underline-offset': '3px' },
+  '.mkNotesMeta': { 'display': 'flex', 'align-items': 'center', 'gap': '6px', 'font': "500 10.5px/1.2 'Geist Mono', Menlo, monospace", 'color': '#7c8492' },
+  '.mkNotesMeta > code': { 'font': 'inherit', 'color': '#82a9f5' },
+  '.mkNotesMeta > span': { 'overflow': 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' },
+  '.mkNotesMeta > em': { 'font-style': 'normal', 'color': '#6fcf97', 'margin-left': 'auto' },
+  '.mkNotesMeta > em.mkNotesBusy': { 'color': '#e8b04b', 'display': 'inline-flex', 'align-items': 'center', 'gap': '5px' },
+  '.mkNotesMeta > em.mkNotesBusy::before': { 'content': '""', 'width': '6px', 'height': '6px', 'border-radius': '50%', 'background': 'currentColor' },
+  '.mkNotesBody': { 'font-size': '12.5px', 'line-height': '1.45', 'color': 'var(--app-primary-foreground)', 'display': '-webkit-box', '-webkit-line-clamp': '3', '-webkit-box-orient': 'vertical', 'overflow': 'hidden' },
+  '.mkNotesReply': { 'font-size': '11.5px', 'line-height': '1.45', 'color': '#9aa3b2', 'display': '-webkit-box', '-webkit-line-clamp': '2', '-webkit-box-orient': 'vertical', 'overflow': 'hidden' },
+  '.mkNotesRow[data-off] .mkNotesBody': { 'color': 'var(--app-secondary-foreground)' },
+  '.mkNotesEmpty': { 'margin': '0', 'padding': '18px 10px', 'font-size': '12px', 'line-height': '1.5', 'color': '#7c8492' },
+  '.mkNotesFoot': { 'display': 'flex', 'align-items': 'center', 'gap': '8px', 'padding': '10px 12px', 'border-top': '1px solid rgba(255, 255, 255, 0.07)' },
+  '.mkNotesFoot > span': { 'flex': '1' },
+  '.mkNotesAll': { 'appearance': 'none', 'border': '0', 'background': 'transparent', 'padding': '6px 8px', 'border-radius': '8px', 'font-size': '12px', 'color': 'var(--app-secondary-foreground)', 'cursor': 'pointer' },
+  '.mkNotesAll:hover': { 'background': 'rgba(255, 255, 255, 0.06)', 'color': 'var(--app-primary-foreground)' },
+  '.mkNotesRun': { 'appearance': 'none', 'border': '0', 'padding': '7px 14px', 'border-radius': '8px', 'background': '#3f74e0', 'color': '#fff', 'font-size': '12px', 'font-weight': '600', 'cursor': 'pointer' },
+  '.mkNotesRun:hover': { 'background': '#5084ea' },
+  '.mkNotesRun:active': { 'background': '#3463c7' },
+  '.mkNotesRun:disabled': { 'background': 'rgba(255, 255, 255, 0.08)', 'color': '#7c8492', 'cursor': 'default' },
   '.mkTokens:hover': { 'background': 'rgba(255, 255, 255, 0.06)', 'color': '#dfe3ea' },
   // prompt reveal: pinned only while you scroll up
   'html[data-mk-reveal] [class*="message_"][class*="stickyHeader_"]': {
@@ -257,7 +308,20 @@ const rules = {
   '.mkAgents > svg': { 'width': '13px', 'height': '13px' },
   '.mkAgents > i': { 'width': '5px', 'height': '5px', 'border-radius': '50%', 'background': '#5f6571', 'flex': 'none' },
   '.mkTasks': { 'display': 'inline-flex !important', 'width': 'auto !important', 'flex-direction': 'row !important', 'white-space': 'nowrap', 'height': '22px', 'padding': '0 9px 0 7px', 'margin': '0 4px', 'font-size': '11px', 'color': '#9aa3b2', 'background': 'transparent' },
-  '.mkTasks[hidden], .mkPanel[hidden]': { 'display': 'none !important' },
+  '.mkTasks[hidden], .mkPanel[hidden], .mkAgents[hidden]': { 'display': 'none !important' },
+  // launcher (chat-extras section 16): starters under Milo in a new chat, in place of Claude's rotating tip
+  '.mkLaunch': {
+    'display': 'flex', 'flex-wrap': 'wrap', 'justify-content': 'center', 'gap': '6px', 'max-width': '440px', 'margin': '18px auto 0', 'padding': '0 16px',
+    'animation': 'mkFade 240ms cubic-bezier(.4, 0, .2, 1)',
+  },
+  '.mkLaunch > button': {
+    'height': '28px', 'padding': '0 12px', 'appearance': 'none', 'border': '1px solid var(--mk-edge)', 'border-radius': '999px',
+    'background': 'var(--mk-glass)', 'color': 'var(--mk-fg-body)', 'font': '500 12px/1 Geist, sans-serif', 'cursor': 'pointer', 'outline': 'none',
+    'transition': 'background 120ms cubic-bezier(.4, 0, .2, 1), color 120ms cubic-bezier(.4, 0, .2, 1), border-color 120ms cubic-bezier(.4, 0, .2, 1)',
+  },
+  '.mkLaunch > button:hover': { 'background': 'var(--mk-glass-hover)', 'color': 'var(--mk-fg)', 'border-color': 'var(--mk-edge-strong)' },
+  '.mkLaunch > button:focus-visible': { 'box-shadow': '0 0 0 2px rgba(130, 169, 245, 0.5)' },
+  '[class^="container_"]:has(> .mkLaunch) > [class^="messageContainer_"]': { 'display': 'none !important' },
   '.mkAgents:disabled, .mkTasks:disabled': { 'cursor': 'default', 'color': '#5f6571 !important', 'background': 'transparent !important', 'border-color': 'rgba(255, 255, 255, 0.05) !important' },
   '.mkAgents:disabled > svg, .mkTasks:disabled > svg': { 'opacity': '0.6' },
   '.mkAgents:not(:disabled):hover, .mkTasks:not(:disabled):hover': { 'background': 'var(--mk-glass-hover)', 'color': '#eceef2' },
@@ -267,11 +331,13 @@ const rules = {
   '.mkAgents[data-state="working"], .mkTasks[data-state="working"]': { 'color': '#cfe0ff', 'border-color': 'rgba(130, 169, 245, 0.3)' },
   '.mkAgents[data-state="waiting"], .mkTasks[data-state="waiting"]': { 'color': '#f0d9a8', 'border-color': 'rgba(229, 192, 123, 0.35)' },
   '.mkPanel': {
-    'position': 'fixed', 'z-index': '60', 'max-height': '64vh', 'overflow': 'auto', 'box-sizing': 'border-box', 'padding': '0',
+    'position': 'fixed', 'z-index': '60', 'max-height': '64vh', 'overflow': 'hidden', 'display': 'flex', 'flex-direction': 'column', 'box-sizing': 'border-box', 'padding': '0',
     'border-radius': '12px', 'background': 'var(--mk-glass-float)', 'border': '1px solid var(--mk-edge-strong)',
     'box-shadow': 'var(--mk-hi), var(--mk-shadow-lg)', 'backdrop-filter': 'var(--mk-blur)', '-webkit-backdrop-filter': 'var(--mk-blur)',
     'color': '#c8ccd4', 'font': '12px/1.45 Geist, sans-serif', 'animation': 'mkRise 180ms cubic-bezier(.2, .8, .2, 1)',
   },
+  '.mkPanel > header, .mkPanel > footer': { 'flex': 'none' },
+  '.mkPBody': { 'flex': '1 1 auto', 'min-height': '0', 'overflow-y': 'auto', 'overscroll-behavior': 'contain' },
   '.mkPanel header': { 'padding': '14px 14px 12px', 'border-bottom': '1px solid rgba(255, 255, 255, 0.06)' },
   '.mkPHead': { 'display': 'flex', 'align-items': 'center', 'justify-content': 'space-between', 'gap': '10px' },
   '.mkPHead strong': { 'font-size': '13px', 'font-weight': '600', 'color': '#eceef2', 'letter-spacing': '-0.005em' },
@@ -281,7 +347,7 @@ const rules = {
   '.mkBar > i': { 'display': 'block', 'height': '100%', 'border-radius': '999px', 'background': '#3f74e0', 'transition': 'width 320ms cubic-bezier(.4, 0, .2, 1)' },
   '.mkPanel section': { 'padding': '10px 6px 6px' },
   '.mkPanel section + section': { 'border-top': '1px solid rgba(255, 255, 255, 0.05)' },
-  '.mkPanel h4': { 'display': 'flex', 'align-items': 'baseline', 'justify-content': 'space-between', 'margin': '0 8px 4px', 'font-size': '11px', 'font-weight': '500', 'letter-spacing': '0.04em', 'text-transform': 'uppercase', 'color': '#6f7785' },
+  '.mkPanel h4': { 'display': 'flex', 'align-items': 'baseline', 'justify-content': 'space-between', 'margin': '0 8px 4px', 'font-size': '12px', 'font-weight': '600', 'letter-spacing': '0', 'text-transform': 'none', 'color': '#8b919c' },
   '.mkPanel h4 small': { 'font-size': '11px', 'letter-spacing': '0', 'text-transform': 'none', 'color': '#6f7785' },
   '.mkPanel ul': { 'list-style': 'none', 'margin': '0', 'padding': '0', 'display': 'flex', 'flex-direction': 'column', 'gap': '1px' },
   '.mkPanel li': { 'display': 'flex', 'align-items': 'center', 'gap': '10px', 'min-height': '30px', 'padding': '5px 8px', 'border-radius': '8px', 'transition': 'background 120ms' },
@@ -376,7 +442,7 @@ const typeRules = {
   [`${C}"cmd"]::before`]: { ...mask('terminal-box-line'), 'background': '#7fc79a' },
   // keyboard shortcuts: key caps
   [`${C}"key"]`]: {
-    ...chip('#e6e9ef', 'linear-gradient(#323843, #2a2f38)', 'rgba(255, 255, 255, 0.10)'), 'font-family': 'inherit', 'font-size': '0.8em', 'font-weight': '600',
+    ...chip('#e6e9ef', '#2a2f38', 'rgba(255, 255, 255, 0.10)'), 'font-family': 'inherit', 'font-size': '0.8em', 'font-weight': '600',
     'padding': '1px 7px', 'border-radius': '5px', 'box-shadow': 'inset 0 0 0 1px rgba(255, 255, 255, 0.10), inset 0 -2px 0 rgba(0, 0, 0, 0.35)', 'white-space': 'nowrap',
   },
   [`${C}"key"]::before, ${C}"num"]::before`]: { 'display': 'none' },
@@ -598,7 +664,7 @@ const typeRules = {
   [`${MD} li:has(> input:checked)`]: { 'color': '#8b919c' },
   [`${MD} hr`]: { 'border': '0', 'height': '1px', 'background': 'rgba(255, 255, 255, 0.08)', 'margin': '1.6em 0' },
 
-  // ── tables: hairline card, quiet uppercase header, mono right-aligned numbers ──
+  // ── tables: hairline card, quiet sentence-case header, mono right-aligned numbers ──
   [`${MD} table`]: {
     'display': 'block', 'width': 'fit-content', 'max-width': '100%', 'overflow-x': 'auto', 'margin': '0.6em 0 1em', 'border-collapse': 'separate', 'border-spacing': '0',
     'border': '1px solid rgba(255, 255, 255, 0.08)', 'border-radius': '10px', 'line-height': '1.45',
@@ -674,12 +740,12 @@ Object.assign(rules, typeRules);
 const U_OK = '#5b8def', U_RE = '#b8812c';
 const U_MONO = "'Geist Mono', 'JetBrains Mono', Menlo, monospace";
 const U_CARD = { 'border-radius': '12px', 'background': 'rgba(255, 255, 255, 0.025)', 'border': '1px solid var(--mk-edge)' };
-const U_EYEBROW = { 'font': '500 10.5px/1.2 Geist, sans-serif', 'letter-spacing': '0.06em', 'text-transform': 'uppercase', 'color': '#6f7785' };
+const U_EYEBROW = { 'font': '600 12px/1.2 Geist, sans-serif', 'letter-spacing': '0', 'text-transform': 'none', 'color': '#8b919c' };
 const U_FOCUS = { 'outline': 'none', 'box-shadow': '0 0 0 2px rgba(130, 169, 245, 0.5)' };
 const usageRules = {
   '.mkUsage': {
     'position': 'fixed', 'z-index': '70', 'overflow': 'auto', 'overscroll-behavior': 'contain', 'box-sizing': 'border-box',
-    'border-radius': '16px', 'background': 'var(--mk-glass-float)', 'border': '1px solid var(--mk-edge-strong)',
+    'border-radius': '12px', 'background': 'var(--mk-glass-float)', 'border': '1px solid var(--mk-edge-strong)',
     'box-shadow': 'var(--mk-hi), var(--mk-shadow-lg)', 'color': '#c8ccd4', 'font': '12px/1.45 Geist, sans-serif',
     'animation': 'mkRise 240ms cubic-bezier(.2, .8, .2, 1)', 'scrollbar-width': 'thin',
   },
@@ -776,6 +842,45 @@ const usageRules = {
   '.mkUInsights li[data-t="warn"]::before': { 'background': '#e5c07b' },
   '.mkUInsights li[data-t="tip"]::before': { 'background': '#98c379' },
   '.mkUInsights li b': { 'color': '#eceef2', 'font-weight': '600' },
+  // drag handle: the popup header (page mode fills the panel, so no drag there)
+  '.mkUsage:not([data-page]) .mkUHead': { 'cursor': 'grab', 'touch-action': 'none' },
+  '.mkUsage[data-drag]': { 'user-select': 'none', 'animation': 'none' },
+  '.mkUsage[data-drag] .mkUHead': { 'cursor': 'grabbing' },
+  // Optimize view: header toggle, summary bar, checks with a group label and an optional "Fix with Claude"
+  '.mkUOpt': {
+    'flex': 'none', 'appearance': 'none', 'border': '0', 'display': 'inline-flex', 'align-items': 'center', 'gap': '5px', 'height': '28px', 'padding': '0 10px 0 8px',
+    'border-radius': '8px', 'background': 'rgba(255, 255, 255, 0.04)', 'box-shadow': 'inset 0 0 0 1px var(--mk-edge)', 'color': '#c8ccd4',
+    'font': '500 11.5px/1 Geist, sans-serif', 'cursor': 'pointer', 'transition': 'background 120ms, color 120ms',
+  },
+  '.mkUOpt:hover': { 'background': 'var(--mk-glass-hover)', 'color': '#eceef2' },
+  '.mkUOpt[aria-pressed="true"]': { 'color': '#d6e3ff', 'background': 'rgba(63, 116, 224, 0.22)', 'box-shadow': 'inset 0 0 0 1px rgba(130, 169, 245, 0.28)' },
+  '.mkUOptTop': { 'display': 'flex', 'align-items': 'center', 'gap': '12px' },
+  '.mkUOptTop > div': { 'flex': '1', 'min-width': '0', 'display': 'flex', 'flex-direction': 'column', 'gap': '3px' },
+  '.mkUOptTop b': { 'font': '500 15px/1.2 Geist, sans-serif', 'color': '#f2f4f7' },
+  '.mkUOptTop small': { 'font-size': '11px', 'color': '#7c8492' },
+  '.mkUFind li': { 'display': 'flex', 'align-items': 'flex-start', 'gap': '10px' },
+  '.mkUFind li > em': { 'flex': 'none', 'width': '58px', 'padding-top': '1px', 'font': `500 10px/18px ${U_MONO}`, 'font-style': 'normal', 'text-transform': 'uppercase', 'letter-spacing': '0.04em', 'color': '#6f7785' },
+  '.mkUFind li > div': { 'flex': '1', 'min-width': '0', 'display': 'flex', 'flex-direction': 'column', 'gap': '3px' },
+  '.mkUFind li small': { 'font-size': '11px', 'color': '#7c8492', 'overflow-wrap': 'anywhere' },
+  '.mkUFix': {
+    'flex': 'none', 'appearance': 'none', 'border': '0', 'height': '26px', 'padding': '0 10px', 'border-radius': '7px', 'cursor': 'pointer',
+    'background': 'rgba(63, 116, 224, 0.18)', 'box-shadow': 'inset 0 0 0 1px rgba(130, 169, 245, 0.26)', 'color': '#d6e3ff',
+    'font': '500 11px/26px Geist, sans-serif', 'white-space': 'nowrap', 'transition': 'background 120ms',
+  },
+  '.mkUFix:hover': { 'background': 'rgba(63, 116, 224, 0.3)' },
+  '.mkUFixAll': { 'height': '30px', 'padding': '0 14px', 'line-height': '30px', 'font-size': '12px', 'background': '#3f74e0', 'color': '#ffffff', 'box-shadow': 'none' },
+  '.mkUFixAll:hover': { 'background': '#4a80ee' },
+  // Doctor Token card at the top of Optimize
+  '.mkUDocSum': { 'margin': '0 0 6px', 'font-size': '13px', 'line-height': '1.5', 'color': '#dfe3ea' },
+  '.mkUDocList': { 'list-style': 'none', 'margin': '10px 0 0', 'padding': '0', 'display': 'flex', 'flex-direction': 'column', 'gap': '6px' },
+  '.mkUDocList li': { 'position': 'relative', 'display': 'flex', 'align-items': 'flex-start', 'gap': '10px', 'padding': '8px 10px 8px 26px', 'border-radius': '8px', 'background': 'rgba(255, 255, 255, 0.03)', 'color': '#c8ccd4', 'line-height': '1.5' },
+  '.mkUDocList li::before': { 'content': "''", 'position': 'absolute', 'left': '11px', 'top': '14px', 'width': '6px', 'height': '6px', 'border-radius': '50%', 'background': '#98c379' },
+  '.mkUDocList li[data-t="warn"]::before': { 'background': '#e5c07b' },
+  '.mkUDocList li[data-t="ok"]::before': { 'background': '#82a9f5' },
+  '.mkUDocList li > em': { 'flex': 'none', 'width': '76px', 'padding-top': '1px', 'font': `500 10px/18px ${U_MONO}`, 'font-style': 'normal', 'text-transform': 'uppercase', 'letter-spacing': '0.04em', 'color': '#6f7785' },
+  '.mkUDocList li > div': { 'flex': '1', 'min-width': '0', 'display': 'flex', 'flex-direction': 'column', 'gap': '3px' },
+  '.mkUDocList li small': { 'font-size': '11px', 'color': '#7c8492', 'overflow-wrap': 'anywhere' },
+  '.mkUDocRun': { 'display': 'flex', 'justify-content': 'flex-end', 'margin-top': '10px' },
   // ranked lists (projects, kinds of work, chats, files)
   '.mkUList': { 'list-style': 'none', 'margin': '0 -8px', 'padding': '0', 'display': 'flex', 'flex-direction': 'column', 'gap': '2px' },
   '.mkUList li': { 'display': 'flex', 'align-items': 'flex-start', 'gap': '10px', 'padding': '7px 8px', 'border-radius': '8px', 'transition': 'background 120ms' },
@@ -797,20 +902,17 @@ const usageRules = {
   '.mkUFriction > div': { 'display': 'flex', 'flex-direction': 'column', 'gap': '2px', 'padding': '8px 10px', 'border-radius': '8px', 'background': 'rgba(255, 255, 255, 0.03)' },
   '.mkUFriction b': { 'font': '500 16px/1.2 Geist, sans-serif', 'color': '#eceef2', 'font-variant-numeric': 'tabular-nums' },
   '.mkUFriction span': { 'font-size': '10.5px', 'color': '#7c8492' },
-  // Skills section (chat-extras section 15): header borrowed from Claude's, card like the account card
-  '.mkSkHead': { 'flex-shrink': '0' },
-  '.mkSkHead > .mkSkCount': {
-    'margin-left': 'auto', 'padding': '0 7px', 'height': '18px', 'display': 'inline-flex', 'align-items': 'center', 'border-radius': '999px',
-    'background': 'rgba(255, 255, 255, 0.05)', 'color': 'var(--mk-fg-faint)', 'font': "500 10.5px/1 'Geist Mono', 'JetBrains Mono', Menlo, monospace",
-    'font-variant-numeric': 'tabular-nums',
+  // Skills (chat-extras section 15): bolt button in the chat header + popup (shares .mkNotesPop's shell and head)
+  '.mkSkBtn': {
+    'display': 'inline-grid', 'place-items': 'center', 'flex': 'none', 'width': '28px', 'height': '28px', 'padding': '0', 'margin': '0',
+    'appearance': 'none', 'border': '0', 'border-radius': '8px', 'background': 'transparent', 'color': 'var(--app-secondary-foreground)',
+    'cursor': 'pointer', 'outline': 'none', 'transition': 'background 120ms cubic-bezier(.4, 0, .2, 1), color 120ms cubic-bezier(.4, 0, .2, 1)',
   },
-  '.mkSkHead > .mkSkCount:empty': { 'display': 'none' },
-  '.mkSkBody': {
-    'display': 'flex', 'flex-direction': 'column', 'flex-shrink': '0', 'max-height': 'min(60vh, 480px)', 'overflow': 'hidden',
-    'background': 'var(--mk-glass)', 'border': '1px solid var(--mk-edge)', 'border-radius': 'var(--mk-r-16)',
-    'box-shadow': 'var(--mk-hi), var(--mk-shadow-sm)', 'backdrop-filter': 'var(--mk-blur)', '-webkit-backdrop-filter': 'var(--mk-blur)',
-  },
-  '.mkSkBody[hidden]': { 'display': 'none !important' },
+  '.mkSkBtn > svg': { 'display': 'block' },
+  '.mkSkBtn:hover': { 'background': 'var(--app-ghost-button-hover-background)', 'color': 'var(--app-primary-foreground)' },
+  '.mkSkBtn:focus-visible': { 'box-shadow': '0 0 0 2px rgba(130, 169, 245, 0.5)' },
+  '.mkSkBtn[aria-expanded="true"]': { 'color': '#f59f4c', 'background': 'rgba(245, 159, 76, 0.14)' },
+  '.mkSkPop': { 'width': 'min(360px, calc(100vw - 16px))' },
   '.mkSkSearch': {
     'display': 'flex', 'align-items': 'center', 'gap': '8px', 'flex': 'none', 'height': '40px', 'padding': '0 12px',
     'border-bottom': '1px solid rgba(255, 255, 255, 0.06)', 'color': 'var(--mk-fg-faint)', 'cursor': 'text',
@@ -825,7 +927,7 @@ const usageRules = {
   '.mkSkList': { 'flex': '1', 'min-height': '0', 'overflow-y': 'auto', 'padding': '4px 6px 6px', 'scrollbar-width': 'thin' },
   '.mkSkGroup': {
     'display': 'flex', 'align-items': 'center', 'gap': '6px', 'height': '28px', 'padding': '0 8px', 'margin-top': '4px',
-    'font-size': '11px', 'font-weight': '500', 'letter-spacing': '0.04em', 'text-transform': 'uppercase', 'color': 'var(--mk-fg-faint)',
+    'font-size': '12px', 'font-weight': '600', 'letter-spacing': '0', 'text-transform': 'none', 'color': 'var(--mk-fg-muted)',
   },
   '.mkSkGroup > em': { 'font-style': 'normal', 'font-family': "'Geist Mono', 'JetBrains Mono', Menlo, monospace", 'letter-spacing': '0' },
   '.mkSkItem': { 'border-radius': 'var(--mk-r-10)', 'transition': 'background 120ms cubic-bezier(.4, 0, .2, 1)' },
