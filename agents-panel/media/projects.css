@@ -1,0 +1,33 @@
+/* Projects view: one row per project design system. Same surfaces as the Agents list. */
+:root {
+  --bg: var(--vscode-sideBar-background);
+  --fg: var(--vscode-sideBar-foreground, var(--vscode-foreground));
+  --muted: color-mix(in srgb, var(--fg) 52%, var(--bg));
+  --faint: color-mix(in srgb, var(--fg) 30%, var(--bg));
+  --line-2: color-mix(in srgb, var(--fg) 15%, transparent);
+  --fill: color-mix(in srgb, var(--fg) 4%, transparent);
+  --fill-2: color-mix(in srgb, var(--fg) 8%, transparent);
+  --accent: var(--vscode-button-background, #3f74e0);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body { font: 13px/1.5 var(--vscode-font-family); padding: 6px 8px 16px; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+svg { width: 15px; height: 15px; fill: currentColor; flex: none; }
+:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.row { display: flex; align-items: center; gap: 11px; padding: 7px 8px; border-radius: 10px; cursor: pointer; transition: background 120ms; }
+.row:hover, .row:focus-within { background: var(--fill); }
+.chip { width: 30px; height: 30px; border-radius: 9px; flex: none; display: grid; place-items: center; font: 600 10.5px/1 var(--vscode-editor-font-family); color: #fff; letter-spacing: -0.02em; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08); }
+.chip.empty { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--line-2); border: 1px dashed var(--line-2); box-shadow: none; }
+.main { flex: 1; min-width: 0; }
+.name { font-weight: 600; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sub { color: var(--muted); font-size: 11.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sub .tag { color: var(--faint); }
+.acts { display: flex; gap: 2px; opacity: 0; transition: opacity 120ms; }
+.row:hover .acts, .row:focus-within .acts { opacity: 1; }
+.acts button { border: 0; background: transparent; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: var(--muted); }
+.acts button:hover { background: var(--fill-2); color: var(--fg); }
+.row.add .chip { border-style: dashed; }
+.row.add .name { font-weight: 500; color: var(--muted); }
+.row.add:hover .name { color: var(--fg); }

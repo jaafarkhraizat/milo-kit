@@ -1,0 +1,66 @@
+{
+  "name": "agents-panel",
+  "displayName": "Agents Panel",
+  "description": "Your Claude Code agents as one avatar list: message each one, read its past runs and results, and change its workflow by prompt or form, and draw it as a flow (UML activity nodes).",
+  "version": "0.6.1",
+  "publisher": "jkhraizat",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "agentsPanel", "title": "Agents", "icon": "media/icons/robot-2-line.svg" }
+      ]
+    },
+    "views": {
+      "agentsPanel": [
+        { "type": "webview", "id": "agentsPanel.view", "name": "Agents" },
+        { "type": "webview", "id": "agentsPanel.projects", "name": "Projects", "when": "agentsPanel.hasProjects" }
+      ]
+    },
+    "commands": [
+      { "command": "agentsPanel.focus", "title": "Show agents", "category": "Agents" },
+      { "command": "agentsPanel.new", "title": "New background agent", "category": "Agents" },
+      { "command": "agentsPanel.newDefinition", "title": "Create agent definition", "category": "Agents" },
+      { "command": "agentsPanel.refresh", "title": "Refresh", "category": "Agents", "icon": "$(refresh)" },
+      { "command": "agentsPanel.addProject", "title": "New project design system", "category": "Projects", "icon": "$(add)" },
+      { "command": "agentsPanel.openProject", "title": "Open project design system", "category": "Projects" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "agentsPanel.refresh", "when": "view == agentsPanel.view", "group": "navigation" },
+        { "command": "agentsPanel.addProject", "when": "view == agentsPanel.projects", "group": "navigation" }
+      ]
+    },
+    "keybindings": [
+      { "command": "agentsPanel.focus", "key": "cmd+shift+a", "mac": "cmd+shift+a" }
+    ],
+    "configuration": {
+      "title": "Agents Panel",
+      "properties": {
+        "agentsPanel.accountsDir": {
+          "type": "string",
+          "default": "~/Library/Application Support/ClaudeAccounts",
+          "description": "Folder holding one Claude config folder per account. Each subfolder with a settings.json is an account."
+        },
+        "agentsPanel.pollSeconds": {
+          "type": "number",
+          "default": 3,
+          "description": "How often to refresh while the panel is visible. Hidden panels refresh every 15 seconds for the badge."
+        },
+        "agentsPanel.projectsRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Folder that holds Tools/Project Config/projects.json. Empty: use the first workspace folder that has one. The Projects view only shows when a registry is found."
+        },
+        "agentsPanel.projectsOpenIn": {
+          "type": "string",
+          "enum": ["editor", "browser"],
+          "default": "editor",
+          "description": "Where a project's design system page opens: a VS Code editor tab (Simple Browser) or your web browser."
+        }
+      }
+    }
+  }
+}

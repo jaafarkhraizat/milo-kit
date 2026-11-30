@@ -1,0 +1,109 @@
+/* Agents Panel flow editor. Loads after view.css and reuses its tokens, on the editor surface. */
+:root {
+  --bg: var(--vscode-editor-background);
+  --fg: var(--vscode-editor-foreground, var(--vscode-foreground));
+  --edge: color-mix(in srgb, var(--fg) 45%, var(--bg));
+  --decision: #d07fa6;
+}
+html, body { height: 100%; overflow: hidden; }
+body { padding: 0; }
+.glyph { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.glyph .f { fill: currentColor; stroke: none; }
+
+/* header */
+.fbar { position: absolute; inset: 0 0 auto; height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--line); background: var(--bg); z-index: 4; }
+.ftitle { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
+.ftitle b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.ftitle span { color: var(--muted); }
+.fstatus { margin-left: 10px; color: var(--faint); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grow { flex: 1; }
+.fsep { width: 1px; height: 18px; margin: 0 4px; background: var(--line-2); flex: none; }
+.zpct { min-width: 46px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.zpct:hover { color: var(--fg); background: var(--fill-2); }
+
+/* canvas */
+.stage { position: absolute; inset: 40px 0 0; overflow: hidden; touch-action: none; user-select: none;
+  background-color: var(--bg); background-image: radial-gradient(circle, var(--line-2) 1px, transparent 1.3px); }
+.stage.d-pan { cursor: grabbing; }
+.stage.d-move .node { cursor: grabbing; }
+.stage.d-link, .stage.d-link .node { cursor: crosshair; }
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.layer { position: absolute; left: 0; top: 0; }
+.edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+
+/* nodes */
+.node { position: absolute; width: 200px; min-height: 44px; display: grid; place-items: center; align-content: center; gap: 2px; padding: 10px 16px; color: var(--fg); cursor: grab;
+  --nline: color-mix(in srgb, var(--accent) 70%, var(--fg)); --nfill: color-mix(in srgb, var(--accent) 11%, var(--bg)); }
+.node .txt { position: relative; z-index: 1; min-width: 24px; white-space: pre-wrap; overflow-wrap: anywhere; text-align: center; font-size: 12.5px; line-height: 1.4; outline: none; cursor: inherit; }
+.node .txt:empty::before { content: attr(data-ph); color: var(--faint); }
+.node .txt[contenteditable="true"] { cursor: text; user-select: text; }
+.node .shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: var(--nfill); stroke: var(--nline); stroke-width: 1.5; }
+.n-action { border-radius: 14px; background: var(--nfill); box-shadow: inset 0 0 0 1.5px var(--nline); }
+.n-tool { border-radius: 6px; padding-top: 7px; background: var(--nfill); box-shadow: inset 0 0 0 1.5px var(--nline);
+  --nline: color-mix(in srgb, var(--ok) 75%, var(--fg)); --nfill: color-mix(in srgb, var(--ok) 11%, var(--bg)); }
+.tag { position: relative; z-index: 1; display: flex; align-items: center; gap: 4px; color: var(--nline); font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.tag .glyph { width: 13px; height: 13px; }
+.n-event { padding-left: 30px; --nline: color-mix(in srgb, var(--needs) 80%, var(--fg)); --nfill: color-mix(in srgb, var(--needs) 11%, var(--bg)); }
+.n-decision { width: 168px; min-height: 84px; padding: 20px 36px; --nline: var(--decision); --nfill: color-mix(in srgb, var(--decision) 12%, var(--bg)); }
+.n-decision .txt { font-size: 12px; }
+.n-note { padding: 10px 18px 10px 12px; place-items: start; --nline: var(--faint); --nfill: color-mix(in srgb, var(--needs) 6%, var(--bg)); }
+.n-note .txt { text-align: left; color: var(--fg-2); font-size: 12px; }
+.n-note .shape { stroke-dasharray: 0; }
+.n-start, .n-end { width: 24px; min-height: 24px; height: 24px; padding: 0; border-radius: 50%; background: var(--fg); }
+.n-end { box-shadow: inset 0 0 0 2px var(--fg), inset 0 0 0 5px var(--bg); }
+.n-fork { width: 200px; min-height: 8px; height: 8px; padding: 0; border-radius: 2px; background: var(--fg); }
+/* start, end and fork carry an optional caption beside the shape */
+.n-start .txt, .n-end .txt, .n-fork .txt { position: absolute; left: calc(100% + 10px); top: 50%; translate: 0 -50%; text-align: left; white-space: pre; color: var(--fg-2); font-size: 12px; }
+.n-start .txt:empty:not([contenteditable="true"]), .n-end .txt:empty:not([contenteditable="true"]), .n-fork .txt:empty:not([contenteditable="true"]) { display: none; }
+
+.node.sel::after, .node.target::after { content: ''; position: absolute; inset: -6px; border: 1.5px solid var(--accent); border-radius: 12px; pointer-events: none; }
+.node.target::after { border-style: dashed; background: var(--accent-soft); }
+.n-start.sel::after, .n-end.sel::after { border-radius: 50%; }
+
+/* connection dots */
+.port { position: absolute; z-index: 2; width: 10px; height: 10px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--accent); opacity: 0; cursor: crosshair; transition: opacity 100ms var(--ease), scale 100ms var(--ease); }
+.port::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
+.port:hover { scale: 1.35; background: var(--accent); }
+.p-t { left: 50%; top: 0; translate: -50% -50%; }
+.p-b { left: 50%; top: 100%; translate: -50% -50%; }
+.p-l { left: 0; top: 50%; translate: -50% -50%; }
+.p-r { left: 100%; top: 50%; translate: -50% -50%; }
+.n-event .p-l { left: 14%; }
+.node:hover .port, .node.sel .port { opacity: 1; }
+.stage.dragging:not(.d-link) .port { opacity: 0; }
+
+/* edges */
+.edge .line { fill: none; stroke: var(--edge); stroke-width: 1.5; }
+.edge .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+.edge:hover .line { stroke: var(--fg-2); }
+.edge.sel .line { stroke: var(--accent); stroke-width: 2; }
+.edge.dash .line { stroke-dasharray: 4 4; }
+.ah { fill: var(--edge); }
+.ah.sel { fill: var(--accent); }
+.ghost { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.elabel { position: absolute; translate: -50% -50%; min-width: 14px; padding: 1px 8px; border-radius: 9px; background: var(--bg); box-shadow: 0 0 0 1px var(--line-2); color: var(--fg-2); font-size: 11.5px; line-height: 18px; white-space: pre; outline: none; cursor: pointer; }
+.elabel.sel { box-shadow: 0 0 0 1.5px var(--accent); color: var(--fg); }
+.elabel[contenteditable="true"] { cursor: text; user-select: text; }
+.elabel:empty::before { content: 'yes, no, on error...'; color: var(--faint); }
+
+/* palette + selection bar */
+.palette, .selbar { position: absolute; z-index: 3; display: flex; padding: 4px; gap: 2px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line-2), 0 10px 28px -12px rgba(0, 0, 0, .55); }
+.palette { left: 12px; top: 12px; flex-direction: column; }
+.palette button, .selbar button { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--fg-2); }
+.palette button:hover, .selbar button:hover { background: var(--fill-2); color: var(--fg); }
+.palette .glyph { width: 19px; height: 19px; }
+.psep { display: block; height: 1px; margin: 3px 6px; background: var(--line-2); }
+.psep.v { width: 1px; height: auto; margin: 6px 3px; }
+.selbar { translate: -50% -100%; }
+.selbar button { width: 28px; height: 28px; border-radius: 8px; }
+.selbar button.on { background: var(--accent-soft); color: var(--accent-text); }
+.selbar button.wide { width: auto; display: inline-flex; gap: 5px; padding: 0 9px; font-size: 12px; }
+.selbar button.del:hover { color: var(--fail); background: color-mix(in srgb, var(--fail) 14%, transparent); }
+.selbar svg { width: 15px; height: 15px; }
+.pghost { position: absolute; z-index: 5; display: grid; place-items: center; width: 40px; height: 40px; translate: -50% -50%; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent); pointer-events: none; }
+.pghost .glyph { width: 22px; height: 22px; }
+.ghost.stale { color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
+.ghost:disabled { opacity: .5; cursor: default; }
+.fbuild { position: absolute; z-index: 4; left: 50%; top: 50%; translate: -50% -50%; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line-2), 0 10px 28px -12px rgba(0, 0, 0, .55); color: var(--fg-2); font-size: 12.5px; }
+.fbuild svg { width: 15px; height: 15px; animation: spin 0.9s linear infinite; }
+.fhint { position: absolute; left: 62px; bottom: 10px; margin: 0; color: var(--faint); font-size: 11.5px; pointer-events: none; }

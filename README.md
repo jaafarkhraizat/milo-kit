@@ -46,7 +46,7 @@ Open the Command Palette (`Cmd+Shift+P`) and run **Custom UI Style: Reload**. VS
 
 | Part | What happens |
 |---|---|
-| Extensions | Installs Theme Mix, Symbols, Custom UI Style, Claude Code, Claude Usage Bar, the bundled RemixIcon product icons and Milo Kit settings |
+| Extensions | Installs Theme Mix, Symbols, Custom UI Style, Claude Code, Claude Usage Bar, the bundled RemixIcon product icons, Milo Kit settings and Agents Panel |
 | Your choices | Saved in `~/.milo-kit/config.json`, with a copy of the kit's helper files in `~/.milo-kit/kit/` |
 | Fonts | Installs Geist and Geist Mono if you don't have them |
 | VS Code settings | Merges the kit's settings into yours. Your other settings stay as they are |
@@ -167,6 +167,14 @@ Your own settings, your avatar initials and everything you chose in Milo Kit set
 - **Quiet:** no sound by default. A soft chime is optional
 - **Settings:** Milo Kit settings, or ask Claude with `/scroll`: turn it off, move it, keep it on screen longer, or test it
 
+### 🤖 Agents Panel
+
+- **Where:** a robot icon in the activity bar, or `Cmd+Shift+A`
+- **What it shows:** your Claude Code agents as an avatar list, from every Claude account folder you have
+- **Per agent:** send it a message, read its past runs and results, and change its workflow by prompt or by form
+- **Flow:** draw an agent's workflow as a flow diagram (UML activity nodes)
+- **Settings:** search "Agents Panel" in VS Code settings for the accounts folder and refresh rate. Leave it out with `MILO_SKIP=agents`
+
 ---
 
 ## 🔧 Settings
@@ -199,7 +207,7 @@ curl -fsSL https://raw.githubusercontent.com/jaafarkhraizat/milo-kit/main/instal
 |---|---|---|
 | `MILO_EDITOR` | Which editor to install into | `code` (default), `code-insiders`, `cursor`, `codium` |
 | `MILO_INITIALS` | Avatar initials, skips the name question | Up to 3 letters, e.g. `AB` |
-| `MILO_SKIP` | Parts to leave out, comma separated | `theme`, `scroll`, `fonts`, `usage` |
+| `MILO_SKIP` | Parts to leave out, comma separated | `theme`, `scroll`, `fonts`, `usage`, `agents` |
 | `MILO_ASK` | Ask the setup questions again on an update | `1` |
 
 ---

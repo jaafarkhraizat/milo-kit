@@ -4,7 +4,7 @@
 # Install or update:  curl -fsSL https://raw.githubusercontent.com/jaafarkhraizat/milo-kit/main/install.sh | bash
 # Uninstall:          curl -fsSL https://raw.githubusercontent.com/jaafarkhraizat/milo-kit/main/install.sh | bash -s -- uninstall
 #
-# Options (env): MILO_EDITOR=code|code-insiders|cursor|codium   MILO_INITIALS=AB   MILO_SKIP=theme,scroll,fonts,usage
+# Options (env): MILO_EDITOR=code|code-insiders|cursor|codium   MILO_INITIALS=AB   MILO_SKIP=theme,scroll,fonts,usage,agents
 #                MILO_ASK=1 (ask the setup questions again on an update)
 set -euo pipefail
 

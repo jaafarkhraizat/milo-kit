@@ -19,6 +19,11 @@ git -C "$WORK" pull --ff-only --quiet || true
 # .!* = partial-copy temp files (iCloud / Finder); *.bak = local backups. Never publish either.
 # docs/ = internal design notes. Never published.
 node "$KIT/scripts/build-extension.js"
+# Agents Panel ships inside the kit: fresh vsix + source, minus internal notes
+AP="$KIT/../Agents Panel"
+node "$AP/build.js" --no-install
+mkdir -p "$KIT/agents-panel"
+rsync -a --delete --exclude .DS_Store --exclude '.!*' --exclude '*.bak' --exclude PLAN.md "$AP/" "$KIT/agents-panel/"
 rsync -a --delete --exclude .git --exclude .DS_Store --exclude '.!*' --exclude '*.bak' --exclude /docs/ "$KIT/" "$WORK/"
 # personal chat-extras settings ship empty or off in the public source
 node "$KIT/scripts/public-scrub.js" "$WORK/src/chat-extras.js"
