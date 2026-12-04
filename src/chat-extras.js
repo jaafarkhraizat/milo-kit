@@ -1205,7 +1205,14 @@
     id: rx('[A-Z][A-Z0-9]{1,9}-\\d+|(?:PR|pr|issue) ?#\\d+', ''),
     agent: rx('@[a-z][\\w-]*'),
     mcp: rx('mcp__[\\w-]+__[\\w-]+'),
-    url: rx('https?://\\S+'),
+    url: rx('https?://\\S+|(?:localhost|127\\.0\\.0\\.1):\\d{2,5}\\S*'),
+    // 2026-12-03 additions: before -> after, P0-P4, Figma node ids, versions, money, scores, menu paths
+    change: rx('[^\\s].{0,48}?\\s(?:->|→)\\s.{1,48}'),
+    prio: rx('P[0-4]', ''),
+    node: rx('\\d{3,6}:\\d{1,6}|\\d{1,2}:\\d{3,6}'),
+    ver: rx('v\\d+(?:\\.\\d+){1,3}(?:-[\\w.]+)?|\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?'),
+    money: rx('[+\\-−~]?(?:[\\x24€£¥]|(?:usd|eur|gbp|sar|aed) ?)\\d[\\d,]*(?:\\.\\d+)?\\s?(?:k|m|bn?)?(?:\\/(?:mo|month|yr|year|h|hr|hour|day|user|seat))?|[+\\-−~]?\\d[\\d,]*(?:\\.\\d+)?\\s?(?:k|m|bn?)?\\s?(?:€|usd|eur|gbp|sar|aed)(?:\\/\\w+)?'),
+    crumb: rx('[A-Z][\\w&\'. -]*[\\w)](?:\\s(?:>|›|»)\\s[A-Z][\\w&\'. -]*[\\w)])+', ''),
     file: rx('[\\w@.\\- ]*[\\w@\\-]\\.(?:jsonc?|[cm]?[jt]sx?|md|mdx|css|scss|html?|py|sh|zsh|svg|png|jpe?g|gif|webp|avif|ya?ml|toml|txt|pdf|fig|zip|swift|kt|go|rs|lock|env|plist|xml|csv|log|ipynb|sql|vue|svelte)(?::\\d+(?:-\\d+)?)?'),
   };
   const NUM_CELL = rx('[+\\-−~]?[\\d.,]*\\d[\\d.,]*\\s?(?:%|[a-z]{0,3})?');
@@ -1261,11 +1268,19 @@
     if (T.time.test(t)) return ['time'];
     if (T.date.test(t)) return ['date'];
     if (T.dur.test(t)) return ['dur'];
+    if (T.node.test(t)) return ['node'];
     if (STATUS_OF[low]) return ['status', STATUS_OF[low]];
+    if (T.prio.test(t)) return ['prio', 'p' + t.charAt(1)];
     if (T.hash.test(t)) return ['hash'];
     if (T.id.test(t)) return ['id'];
+    if (T.ver.test(t)) return ['ver'];
+    if (T.money.test(t) && !rx('\\x24\\d').test(t)) return ['money', /^[+]/.test(t) ? 'up' : /^[\-−]/.test(t) ? 'down' : ''];
+    m = /^(\d{1,4}) ?(?:\/|of) ?(\d{1,4})/i.exec(t);
+    if (m && m[0].length === t.length && +m[2] > 0 && +m[1] <= +m[2]) return ['frac', +m[1] === +m[2] ? 'full' : '', String(Math.round((100 * m[1]) / m[2]))];
     if (T.num.test(t) && /\d/.test(t)) return ['num', /^[+]/.test(t) ? 'up' : /^[\-−]/.test(t) ? 'down' : ''];
     if (SHELL.test(t)) return ['cmd', 'shell'];
+    if (T.change.test(t) && !/[()"'`]|::/.test(t)) return ['change'];
+    if (T.crumb.test(t)) return ['crumb'];
     if (isPath(t)) return ['file', t.charAt(t.length - 1) === '/' ? 'dir' : ''];
     if (T.file.test(t)) return ['file', ''];
     return null;
@@ -1276,10 +1291,27 @@
     decision: 'decision|decided|verdict|recommendation|my call|call', quote: 'quote|quoted|in their words|said',
     next: 'next|next steps?|to do|todo|action|actions|your move|steps', done: 'done|result|results|shipped|fixed|changed|what changed|verified',
     design: 'design|spec|ui|visual|tokens?|palette|layout', question: 'question|open questions?|ask|unknown|unclear', insight: 'insight|why|learned|finding|findings',
+    pro: 'pros?|upsides?|strengths?|advantages?|for', con: 'cons?|downsides?|weaknesses?|drawbacks?|trade-?offs?|against',
+    before: 'before|as is', after: 'after|proposed|to be|as proposed',
+    option: '(?:option|plan|path|approach|variant) [a-z0-9]{1,3}\\b.*', estimate: 'estimate|effort|eta|time cost',
+    draft: 'draft|paste|ready to paste|copy this|reply draft|message draft', sources: 'sources?|references?|refs|evidence|citations?',
   };
+  const CALLOUT_RX = {};
+  Object.keys(CALLOUT).forEach((k) => { CALLOUT_RX[k] = rx(CALLOUT[k]); });
+  const KPI_CELL = rx('[+\\-−~]?[^\\d\\s]{0,3}\\d[\\d.,]*\\s?[%a-z€]{0,3}(?:\\s+[+\\-−]?[\\d.,]+\\s?%?)?');
+  // callouts that sit side by side when written one after the other (pros + cons, before + after, options)
+  const PAIR = { pro: 'pc', con: 'pc', before: 'ba', after: 'ba', option: 'opt' };
+  // first real node of a list item (skips whitespace, steps into a loose item's <p>)
+  const lead = (el) => {
+    let n = el.firstChild;
+    while (n && n.nodeType === 3 && !n.textContent.trim()) n = n.nextSibling;
+    return n && n.nodeType === 1 && n.tagName === 'P' ? lead(n) : n;
+  };
+  const BOOL = { yes: 'good', '✓': 'good', '✔': 'good', no: 'bad', '✗': 'bad', '✘': 'bad', partial: 'part', partly: 'part' };
+  const PCT = rx('(\\d{1,3}(?:\\.\\d+)?) ?%');
   const calloutOf = (title) => {
     const t = title.toLowerCase().replace(/[:.]/g, ' ').trim();
-    for (const k in CALLOUT) if (rx(CALLOUT[k]).test(t)) return k;
+    for (const k in CALLOUT_RX) if (CALLOUT_RX[k].test(t)) return k;
     return 'note';
   };
   const setAttr = (el, k, v) => { if (v) { if (el.getAttribute(k) !== v) el.setAttribute(k, v); } else if (el.hasAttribute(k)) el.removeAttribute(k); };
@@ -1297,12 +1329,15 @@
       setAttr(c, 'data-mk-t', r && r[0]);
       setAttr(c, 'data-mk-v', r && r[1]);
       if (r && r[0] === 'color') c.style.setProperty('--hx', t);
+      if (r && r[0] === 'frac') c.style.setProperty('--p', r[2]);
     });
     qa('[data-mk-md] blockquote').forEach((b) => {
       const p = b.firstElementChild;
       const s = p && p.tagName === 'P' ? p.firstChild : null;
       const strong = s && s.nodeType === 1 && (s.tagName === 'STRONG' || s.tagName === 'B') ? s : null;
-      setAttr(b, 'data-mk-callout', strong ? calloutOf(strong.textContent) : 'quote');
+      const kind = strong ? calloutOf(strong.textContent) : 'quote';
+      setAttr(b, 'data-mk-callout', kind);
+      setAttr(b, 'data-mk-v', kind === 'option' && /recommend|preferred|my pick/i.test(strong.textContent) ? 'rec' : '');
       const last = b.lastElementChild;
       if (last && last !== p && last.tagName === 'P') {
         const em = last.firstElementChild;
@@ -1326,6 +1361,68 @@
       if (w && m) setAttr(w, 'data-mk-lang', m[1].toLowerCase());
     });
     qa('[class*="toolNameText_"]').forEach((el) => setAttr(el, 'data-mk-skill', el.textContent.trim() === 'Skill' ? '1' : ''));
+    // paired callouts: a run of 2+ from the same group alternates l / r (floats, half width each)
+    // block passes run per message root and only when its text or element count changed (cheap key)
+    qa('[data-mk-md]').forEach((md) => {
+      const bk = md.textContent.length + ':' + md.getElementsByTagName('*').length;
+      if (md.dataset.mkB === bk) return;
+      md.dataset.mkB = bk;
+      syncBlocks(md);
+    });
+  }
+  function syncBlocks(md) {
+    {
+      let run = [], g0 = null;
+      const flush = () => { run.forEach((b, i) => setAttr(b, 'data-mk-pair', run.length > 1 ? (i % 2 ? 'r' : 'l') : '')); run = []; };
+      Array.from(md.children).forEach((el) => {
+        const g = el.tagName === 'BLOCKQUOTE' ? PAIR[el.getAttribute('data-mk-callout')] || null : null;
+        if (!g || g !== g0) flush();
+        if (g) run.push(el);
+        g0 = g;
+      });
+      flush();
+    }
+    // steps: an ordered list whose every item opens with bold. Timeline: a bullet list whose every item opens with a date or time chip.
+    qa('ol', md).forEach((ol) => {
+      const li = qa(':scope > li', ol);
+      setAttr(ol, 'data-mk-steps', li.length > 1 && !(ol.start > 1) && li.every((x) => { const n = lead(x); return n && n.nodeType === 1 && (n.tagName === 'STRONG' || n.tagName === 'B'); }) ? '1' : '');
+    });
+    qa('ul', md).forEach((ul) => {
+      const li = qa(':scope > li', ul);
+      setAttr(ul, 'data-mk-timeline', li.length > 1 && li.every((x) => { const n = lead(x); const k = n && n.nodeType === 1 && n.tagName === 'CODE' ? n.getAttribute('data-mk-t') : ''; return k === 'date' || k === 'time'; }) ? '1' : '');
+      // task list progress: "3 of 5 done" with a bar
+      const box = qa(':scope > li > input[type="checkbox"], :scope > li > p:first-child > input[type="checkbox"]', ul);
+      const done = box.filter((x) => x.checked).length;
+      setAttr(ul, 'data-mk-tasks', box.length > 1 ? done + ' of ' + box.length + ' done' : '');
+      setAttr(ul, 'data-mk-v', box.length > 1 && done === box.length ? 'all' : '');
+      if (box.length > 1) ul.style.setProperty('--p', String(Math.round((100 * done) / box.length)));
+    });
+    // palette: a line or item that is 3+ colour chips and little else
+    qa(':is(p, li)', md).forEach((el) => {
+      const sw = qa(':scope > code[data-mk-t="color"]', el);
+      let rest = el.textContent;
+      sw.forEach((c) => { rest = rest.replace(c.textContent, ''); });
+      setAttr(el, 'data-mk-palette', sw.length > 2 && rest.replace(/[\s,·|/]+/g, '').length <= 24 ? '1' : '');
+    });
+    // tables: one numeric row = KPI tiles; yes / no cells = icons; all-percent columns = bars; signed numbers = deltas
+    qa('table', md).forEach((tb) => {
+      const rows = qa('tbody tr', tb);
+      const heads = qa('thead th', tb);
+      const kpi = rows.length === 1 && heads.length > 1 && heads.length < 7 && qa('td', rows[0]).every((c) => c.hasAttribute('data-mk-num') || KPI_CELL.test(c.textContent.trim()));
+      setAttr(tb, 'data-mk-kpi', kpi ? '1' : '');
+      if (kpi) tb.style.setProperty('--n', String(heads.length));
+      heads.forEach((th, i) => {
+        const cells = rows.map((r) => r.children[i]).filter(Boolean);
+        const bar = !kpi && cells.length > 1 && cells.every((c) => { const m = PCT.exec(c.textContent.trim()); return m && +m[1] <= 100; });
+        cells.forEach((c) => {
+          const t = c.textContent.trim();
+          setAttr(c, 'data-mk-bar', bar ? '1' : '');
+          if (bar) c.style.setProperty('--p', PCT.exec(t)[1]);
+          setAttr(c, 'data-mk-bool', i > 0 ? BOOL[t.toLowerCase()] || '' : '');
+          setAttr(c, 'data-mk-delta', c.hasAttribute('data-mk-num') ? (/^\+\s?[\d.]/.test(t) ? 'up' : /^[\-−]\s?[\d.]/.test(t) ? 'down' : '') : '');
+        });
+      });
+    });
   }
 
   // 11. Usage dashboard: the button in the sessions sidebar's "Account & usage" header. It opens as a popup over the

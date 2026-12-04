@@ -732,6 +732,139 @@ const typeRules = {
   '[data-mk-skill]': { 'display': 'inline-flex', 'align-items': 'center', 'gap': '4px', 'color': '#f7bd84 !important', 'font-weight': '700 !important' },
   '[data-mk-skill]::before': { 'content': "''", 'width': '12px', 'height': '12px', 'background': '#f59f4c', ...mask('flashlight-fill') },
   '[data-mk-skill] + *': { 'color': '#f7bd84 !important', 'font-weight': '600' },
+
+  // ══ 2026-12-03 component set (chat-extras section 10). Each has its own markdown trigger, so none restyles another. ══
+  // ── inline: before -> after, priority, Figma node, version, money, score, menu path ──
+  [`${C}"change"]`]: { ...chip('#e2d4f7', 'rgba(180, 140, 240, 0.09)', 'rgba(180, 140, 240, 0.20)') },
+  [`${C}"change"]::before`]: { ...mask('arrow-left-right-line'), 'background': '#c9a6f5' },
+  [`${C}"prio"]`]: { 'font-family': 'inherit', 'font-size': '0.78em', 'font-weight': '700', 'letter-spacing': '0.03em', 'padding': '1px 7px 1px 6px', 'border-radius': '5px', 'white-space': 'nowrap' },
+  [`${C}"prio"]::before`]: { ...mask('flag-line'), 'width': '0.9em', 'height': '0.9em', 'margin-right': '0.3em' },
+  [`${C}"prio"][data-mk-v="p0"]`]: chip('#ffb1b6', 'rgba(224, 108, 117, 0.22)', 'rgba(224, 108, 117, 0.40)'),
+  [`${C}"prio"][data-mk-v="p1"]`]: chip('#f7bd84', 'rgba(240, 150, 70, 0.15)', 'rgba(240, 150, 70, 0.30)'),
+  [`${C}"prio"][data-mk-v="p2"]`]: chip('#ecca8a', 'rgba(229, 192, 123, 0.12)', 'rgba(229, 192, 123, 0.24)'),
+  [`${C}"prio"][data-mk-v="p3"]`]: chip('#9dbbf7', 'rgba(63, 116, 224, 0.12)', 'rgba(130, 169, 245, 0.22)'),
+  [`${C}"prio"][data-mk-v="p4"]`]: chip('#9aa3b2', 'rgba(255, 255, 255, 0.05)', 'rgba(255, 255, 255, 0.10)'),
+  [`${C}"node"]`]: { ...chip('#f4b4d4', 'rgba(240, 160, 200, 0.09)', 'rgba(240, 160, 200, 0.20)'), 'white-space': 'nowrap' },
+  [`${C}"node"]::before`]: mask('figma-line'),
+  [`${C}"ver"]`]: { ...chip('#d4d9e2', 'rgba(255, 255, 255, 0.05)', 'rgba(255, 255, 255, 0.10)'), 'white-space': 'nowrap' },
+  [`${C}"ver"]::before`]: { ...mask('price-tag-3-line'), 'background': '#9aa3b2' },
+  [`${C}"money"]`]: { ...chip('#f0d68c', 'rgba(232, 200, 114, 0.10)', 'rgba(232, 200, 114, 0.22)'), 'font-weight': '600', 'white-space': 'nowrap' },
+  [`${C}"money"]::before`]: mask('coins-line'),
+  [`${C}"money"][data-mk-v="up"]`]: chip('#a8d48a', 'rgba(152, 195, 121, 0.12)', 'rgba(152, 195, 121, 0.22)'),
+  [`${C}"money"][data-mk-v="down"]`]: chip('#f19aa1', 'rgba(224, 108, 117, 0.12)', 'rgba(224, 108, 117, 0.22)'),
+  // score / progress: number chip with a filled bar along its bottom edge (--p set by the script)
+  [`${C}"frac"]`]: {
+    'color': '#eceef2', 'font-weight': '600', 'white-space': 'nowrap', 'padding': '1px 7px 3px',
+    'background': 'linear-gradient(#82a9f5, #82a9f5) 7px calc(100% - 2px) / calc((100% - 14px) * var(--p, 0) / 100) 2px no-repeat, linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)) 7px calc(100% - 2px) / calc(100% - 14px) 2px no-repeat, rgba(255, 255, 255, 0.06)',
+  },
+  [`${C}"frac"][data-mk-v="full"]`]: {
+    'background': 'linear-gradient(#98c379, #98c379) 7px calc(100% - 2px) / calc(100% - 14px) 2px no-repeat, rgba(152, 195, 121, 0.10)', 'color': '#c4e3ad',
+  },
+  [`${C}"frac"]::before`]: { 'display': 'none' },
+  [`${C}"crumb"]`]: { ...chip('#dfe3ea', 'rgba(255, 255, 255, 0.05)', 'rgba(255, 255, 255, 0.09)'), 'font-family': 'inherit', 'font-size': '0.9em', 'font-weight': '500', 'word-spacing': '0.08em' },
+  [`${C}"crumb"]::before`]: { ...mask('route-line'), 'background': '#82a9f5' },
+
+  // ── callouts: pros / cons, before / after, options, estimate, draft, sources ──
+  [`${MD} blockquote[data-mk-callout="pro"]`]: { '--mk-c': '#98c379', '--mk-i': icon('add-circle-line') },
+  [`${MD} blockquote[data-mk-callout="con"]`]: { '--mk-c': '#ef8a92', '--mk-i': icon('indeterminate-circle-line') },
+  [`${MD} blockquote[data-mk-callout="before"]`]: { '--mk-c': '#9aa3b2', '--mk-i': icon('history-line') },
+  [`${MD} blockquote[data-mk-callout="after"]`]: { '--mk-c': '#98c379', '--mk-i': icon('check-double-line') },
+  [`${MD} blockquote[data-mk-callout="option"]`]: { '--mk-c': '#7fd8c8', '--mk-i': icon('signpost-line') },
+  [`${MD} blockquote[data-mk-callout="option"][data-mk-v="rec"]`]: {
+    'background': 'color-mix(in srgb, var(--mk-c) 12%, transparent)', 'box-shadow': 'inset 0 0 0 1.5px color-mix(in srgb, var(--mk-c) 55%, transparent)',
+  },
+  [`${MD} blockquote[data-mk-callout="estimate"]`]: { '--mk-c': '#86d8ec', '--mk-i': icon('hourglass-line') },
+  // draft: text meant to be copied out (Slack, email). Paper card, body slightly larger, no tint.
+  [`${MD} blockquote[data-mk-callout="draft"]`]: {
+    '--mk-c': '#c8ccd4', '--mk-i': icon('draft-line'), 'color': '#eceef2', 'font-size': '1.02em',
+    'background': 'color-mix(in srgb, #fff 4.5%, var(--app-primary-background, #21252c))',
+    'box-shadow': 'inset 0 0 0 1px rgba(255, 255, 255, 0.10), 0 8px 20px -12px rgba(0, 0, 0, 0.6)',
+  },
+  [`${MD} blockquote[data-mk-callout="draft"] > p:first-child > strong:first-child`]: { 'font-size': '0.76em', 'letter-spacing': '0.06em', 'text-transform': 'uppercase', 'color': '#8b919c' },
+  [`${MD} blockquote[data-mk-callout="sources"]`]: { '--mk-c': '#8b919c', '--mk-i': icon('links-line'), 'font-size': '0.88em', 'max-width': 'calc(72ch / 0.88)', 'color': '#9aa3b2' },
+  [`${MD} blockquote[data-mk-callout="sources"] :is(ul, ol)`]: { 'margin': '0.2em 0 0' },
+  [`${MD} blockquote[data-mk-callout="sources"] li`]: { 'margin': '0.15em 0' },
+  // side by side: a run of paired callouts floats in two columns; whatever follows clears them
+  [`${MD}:has(> blockquote[data-mk-pair])`]: { 'display': 'flow-root' },
+  [`${MD} blockquote[data-mk-pair]`]: { 'float': 'left', 'box-sizing': 'border-box', 'width': 'calc(50% - 7px)', 'max-width': 'none', 'margin': '0.5em 0' },
+  [`${MD} blockquote[data-mk-pair="l"]`]: { 'clear': 'left', 'margin-right': '12px' },
+  [`${MD} blockquote[data-mk-pair] + :not(blockquote[data-mk-pair])`]: { 'clear': 'both' },
+  // a bubble holding a pair takes the full width (fit-content would squeeze the halves), and a pair that ends the
+  // bubble keeps its own padding (the bubble's last-child gutter for copy / bookmark is not needed beside a float)
+  [`${MD}[data-mk-bubble]:has(> blockquote[data-mk-pair])`]: { 'width': '100%' },
+  [`${MD}[data-mk-bubble] > blockquote[data-mk-pair]:last-child`]: { 'padding-right': '16px', 'margin-bottom': '28px' },
+
+  // ── steps: numbered rail. Timeline: dated rail. ──
+  [`${MD} ol[data-mk-steps]`]: { 'list-style': 'none', 'padding-inline-start': '0', 'counter-reset': 'mkstep', 'margin': '0.5em 0 1em' },
+  [`${MD} ol[data-mk-steps] > li`]: { 'position': 'relative', 'counter-increment': 'mkstep', 'margin': '0', 'padding': '0 0 0.85em 36px' },
+  [`${MD} ol[data-mk-steps] > li:last-child`]: { 'padding-bottom': '0' },
+  [`${MD} ol[data-mk-steps] > li::before`]: {
+    'content': 'counter(mkstep)', 'position': 'absolute', 'left': '0', 'top': '0.08em', 'width': '22px', 'height': '22px', 'display': 'grid', 'place-items': 'center',
+    'border-radius': '50%', 'font': `600 11px/1 ${MONO}`, 'color': '#9dbbf7', 'background': 'rgba(63, 116, 224, 0.16)', 'box-shadow': 'inset 0 0 0 1px rgba(130, 169, 245, 0.32)',
+  },
+  [`${MD} ol[data-mk-steps] > li:not(:last-child)::after`]: { 'content': "''", 'position': 'absolute', 'left': '11px', 'top': 'calc(0.08em + 27px)', 'bottom': '4px', 'width': '1px', 'background': 'rgba(130, 169, 245, 0.18)' },
+  [`${MD} ol[data-mk-steps] > li > strong:first-child, ${MD} ol[data-mk-steps] > li > p:first-child > strong:first-child`]: { 'display': 'block', 'color': '#eceef2', 'font-weight': '600', 'margin-bottom': '1px' },
+  [`${MD} ul[data-mk-timeline]`]: { 'list-style': 'none', 'padding-inline-start': '0', 'margin': '0.5em 0 1em' },
+  [`${MD} ul[data-mk-timeline] > li`]: { 'position': 'relative', 'margin': '0', 'padding': '0 0 0.8em 24px' },
+  [`${MD} ul[data-mk-timeline] > li:last-child`]: { 'padding-bottom': '0' },
+  [`${MD} ul[data-mk-timeline] > li::before`]: {
+    'content': "''", 'position': 'absolute', 'left': '3px', 'top': '0.52em', 'width': '9px', 'height': '9px', 'border-radius': '50%',
+    'background': '#86d8ec', 'box-shadow': '0 0 0 3px rgba(86, 182, 214, 0.16)',
+  },
+  [`${MD} ul[data-mk-timeline] > li:not(:last-child)::after`]: { 'content': "''", 'position': 'absolute', 'left': '7px', 'top': 'calc(0.52em + 14px)', 'bottom': '2px', 'width': '1px', 'background': 'rgba(86, 182, 214, 0.22)' },
+  [`${MD} ul[data-mk-timeline] > li > code:first-child, ${MD} ul[data-mk-timeline] > li > p:first-child > code:first-child`]: { 'margin-right': '4px' },
+
+  // ── task list progress: "3 of 5 done" over a bar ──
+  [`${MD} ul[data-mk-tasks]::before`]: {
+    'content': 'attr(data-mk-tasks)', 'display': 'block', 'width': '180px', 'margin': '0 0 8px -1.2em', 'padding-bottom': '7px',
+    'font': `600 11px/1.2 ${MONO}`, 'color': '#8b919c',
+    'background': 'linear-gradient(#82a9f5, #82a9f5) left bottom / calc(100% * var(--p, 0) / 100) 3px no-repeat, linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.08)) left bottom / 100% 3px no-repeat',
+  },
+  [`${MD} ul[data-mk-tasks][data-mk-v="all"]::before`]: { 'color': '#a8d48a', 'background': 'linear-gradient(#98c379, #98c379) left bottom / 100% 3px no-repeat' },
+
+  // ── palette: 3+ colour chips on one line become swatch tiles ──
+  [`${MD} [data-mk-palette]`]: { 'display': 'flex', 'flex-wrap': 'wrap', 'align-items': 'flex-end', 'gap': '8px', 'max-width': '100%' },
+  [`${MD} li[data-mk-palette]`]: { 'display': 'flex' },
+  [`${MD} [data-mk-palette] > code[data-mk-t="color"]`]: {
+    'display': 'inline-flex', 'flex-direction': 'column', 'align-items': 'flex-start', 'width': '84px', 'box-sizing': 'border-box', 'padding': '0 8px 6px', 'overflow': 'hidden',
+    'border-radius': '9px', 'font-size': '0.78em', 'white-space': 'nowrap',
+  },
+  [`${MD} [data-mk-palette] > code[data-mk-t="color"]::before`]: {
+    'display': 'block', 'width': 'calc(100% + 16px)', 'height': '44px', 'margin': '0 -8px 6px', 'border-radius': '0', 'vertical-align': 'top',
+    'box-shadow': 'inset 0 -1px 0 rgba(255, 255, 255, 0.10)',
+  },
+
+  // ── tables: KPI tiles, yes / no icons, percent bars, deltas ──
+  [`${MD} table[data-mk-kpi]`]: {
+    'display': 'grid', 'grid-template-columns': 'repeat(var(--n, 3), minmax(0, 1fr))', 'column-gap': '8px', 'width': '100%', 'max-width': 'min(100%, 680px)',
+    'border': '0', 'border-radius': '0', 'overflow': 'visible',
+  },
+  [`${MD} table[data-mk-kpi] :is(thead, tbody, tr)`]: { 'display': 'contents' },
+  [`${MD} table[data-mk-kpi] thead tr th`]: {
+    'padding': '10px 14px 2px', 'border': '0', 'border-radius': '11px 11px 0 0', 'text-align': 'left', 'white-space': 'normal',
+    'background': 'rgba(255, 255, 255, 0.04)', 'box-shadow': 'inset 1px 1px 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(255, 255, 255, 0.08)',
+    'font-size': '0.78em', 'font-weight': '500', 'color': '#8b919c',
+  },
+  [`${MD} table[data-mk-kpi] tbody tr td, ${MD} table[data-mk-kpi] tbody tr:hover td`]: {
+    'padding': '0 14px 11px', 'border': '0', 'border-radius': '0 0 11px 11px', 'text-align': 'left',
+    'background': 'rgba(255, 255, 255, 0.04)', 'box-shadow': 'inset 1px -1px 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(255, 255, 255, 0.08)',
+    'font-family': 'inherit', 'font-size': '1.45em', 'font-weight': '650', 'letter-spacing': '-0.01em', 'color': '#f2f4f8', 'white-space': 'nowrap',
+  },
+  [`${MD} table[data-mk-kpi] td code`]: { 'font-size': '0.5em', 'vertical-align': '0.3em', 'margin-left': '6px' },
+  [`${MD} td[data-mk-bool]`]: { 'font-size': '0', 'text-align': 'center' },
+  [`${MD} td[data-mk-bool]::before`]: { 'content': "''", 'display': 'inline-block', 'width': '16px', 'height': '16px', 'vertical-align': 'middle' },
+  [`${MD} td[data-mk-bool="good"]::before`]: { ...mask('check-line'), 'background': '#98c379' },
+  [`${MD} td[data-mk-bool="bad"]::before`]: { ...mask('close-line'), 'background': '#ef8a92' },
+  [`${MD} td[data-mk-bool="part"]::before`]: { ...mask('subtract-line'), 'background': '#e5c07b' },
+  [`${MD} tbody tr td[data-mk-bar], ${MD} tbody tr:hover td[data-mk-bar]`]: {
+    'min-width': '110px', 'padding-bottom': '13px',
+    'background': 'linear-gradient(rgba(130, 169, 245, 0.75), rgba(130, 169, 245, 0.75)) 14px calc(100% - 6px) / calc((100% - 28px) * var(--p, 0) / 100) 3px no-repeat, linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.08)) 14px calc(100% - 6px) / calc(100% - 28px) 3px no-repeat',
+  },
+  [`${MD} td[data-mk-delta="up"]`]: { 'color': '#a8d48a' },
+  [`${MD} td[data-mk-delta="down"]`]: { 'color': '#f19aa1' },
+
+  // ── shell code blocks: green "terminal" label ──
+  [`${MD} :is([data-mk-lang="sh"], [data-mk-lang="bash"], [data-mk-lang="zsh"], [data-mk-lang="shell"], [data-mk-lang="console"])::before`]: { 'content': "'terminal · ' attr(data-mk-lang)", 'color': '#7fc79a' },
 };
 Object.assign(rules, typeRules);
 
